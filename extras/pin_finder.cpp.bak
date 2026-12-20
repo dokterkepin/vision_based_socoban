@@ -1,0 +1,309 @@
+#include <Arduino.h>
+#include <Wire.h>
+#include <Adafruit_NeoPixel.h>
+
+// Pin finder. Open the serial monitor (9600), set line ending to "Newline", and type:
+//   t <pin>   pulse a pin HIGH for 1s   (e.g. "t 9", analog pins: A0 = 14 ... A5 = 19)
+//   t 5 4     pulse several pins together (speed + direction)
+//   m <pin>   hold <pin> HIGH, drive every other pin LOW one by one (direction finder)
+//   d         mBot-style test: D5/D6 PWM + D4/D7 direction, 4 combos
+//   c <pin>   WS2812 RGB LED test (red/green/blue/white), e.g. "c 13"
+//   e         sweep WS2812 white across every free pin (find RGB LED pin)
+//   i         I2C scan (A4/A5), lists device addresses
+//   u         ultrasonic finder: tries every trig/echo pair of free pins
+//   p <pin>   ping one pin as single-wire ultrasonic (or "p trig echo"), 10 readings
+//   v <pin>   servo wiggle test on a pin
+//   a         auto-pulse every pin D2..A5 one by one (SKIPS pin 8 = buzzer). Lift the wheels first!
+//   s         scan inputs: prints a line whenever any pin changes (touch/cover/press sensors). "x" stops.
+//   w         watch A0, A1, A6 (light), A7 (button) live. "x" stops.
+//   x         stop / idle
+// Pins 0 and 1 are never touched (USB serial).
+
+const uint8_t FIRST_PIN = 2;
+const uint8_t LAST_PIN = 19;   // A5
+Adafruit_NeoPixel* strip = nullptr;
+bool scanning = false;
+bool watching = false;
+int lastVal[20];
+
+const char* pinName(uint8_t p) {
+  static char buf[8];
+  if (p >= 14) snprintf(buf, sizeof buf, "A%u(%u)", p - 14, p);
+  else snprintf(buf, sizeof buf, "D%u", p);
+  return buf;
+}
+
+void pulse(uint8_t p) {
+  Serial.print(">> pulsing "); Serial.println(pinName(p));
+  pinMode(p, OUTPUT);
+  digitalWrite(p, HIGH);
+  delay(1000);
+  digitalWrite(p, LOW);
+  pinMode(p, INPUT);
+  delay(400);
+}
+
+void startScan() {
+  for (uint8_t p = FIRST_PIN; p <= LAST_PIN; p++) {
+    if (p >= 14) { pinMode(p, INPUT_PULLUP); analogRead(p - 14); lastVal[p] = analogRead(p - 14); }
+    else { pinMode(p, INPUT_PULLUP); lastVal[p] = digitalRead(p); }
+  }
+  scanning = true;
+  Serial.println("Scanning... trigger sensors/buttons now. Type x to stop.");
+}
+
+void scanStep() {
+  for (uint8_t p = FIRST_PIN; p <= LAST_PIN; p++) {
+    if (p >= 14) {
+      analogRead(p - 14);          // dummy read lets the ADC settle
+      int v = analogRead(p - 14);
+      if (abs(v - lastVal[p]) > 40) {
+        Serial.print(pinName(p)); Serial.print(" analog "); Serial.print(lastVal[p]);
+        Serial.print(" -> "); Serial.println(v);
+        lastVal[p] = v;
+      }
+    } else {
+      int v = digitalRead(p);
+      if (v != lastVal[p]) {
+        Serial.print(pinName(p)); Serial.print(" digital "); Serial.print(lastVal[p]);
+        Serial.print(" -> "); Serial.println(v);
+        lastVal[p] = v;
+      }
+    }
+  }
+  delay(20);
+}
+
+void watchStep() {
+  static int la0 = -1000, la1 = -1000, la6 = -1000, la7 = -1000;
+  analogRead(0); int a0 = analogRead(0);
+  analogRead(1); int a1 = analogRead(1);
+  analogRead(6); int a6 = analogRead(6);
+  analogRead(7); int a7 = analogRead(7);
+  if (abs(a0 - la0) > 30 || abs(a1 - la1) > 30 || abs(a6 - la6) > 30 || abs(a7 - la7) > 30) {
+    Serial.print("A0="); Serial.print(a0);
+    Serial.print("  A1="); Serial.print(a1);
+    Serial.print("  A6(light)="); Serial.print(a6);
+    Serial.print("  A7(button)="); Serial.println(a7);
+    la0 = a0; la1 = a1; la6 = a6; la7 = a7;
+  }
+  delay(50);
+}
+
+void setup() {
+  Serial.begin(9600);
+  Serial.println("Pin finder ready. Commands: t <pin...>, m <pin>, d, c <pin>, e, i, u, p <pin>, v <pin>, a, s, w, x");
+}
+
+void loop() {
+  if (scanning) scanStep();
+  if (watching) watchStep();
+  if (!Serial.available()) return;
+
+  String line = Serial.readStringUntil('\n');
+  line.trim();
+  if (line.length() == 0) return;
+
+  char c = line[0];
+  if (c == 'w') {
+    scanning = false; watching = true;
+    pinMode(A0, INPUT_PULLUP); pinMode(A1, INPUT_PULLUP);
+    Serial.println("Watching A0, A1, A6, A7. Type x to stop.");
+  } else if (c == 'x') {
+    scanning = false; watching = false;
+    Serial.println("idle");
+  } else if (c == 's') {
+    startScan();
+  } else if (c == 'a') {
+    scanning = false;
+    for (uint8_t p = FIRST_PIN; p <= LAST_PIN; p++) {
+      if (p == 8) continue;
+      pulse(p);
+    }
+    Serial.println("auto done");
+  } else if (c == 't') {
+    // "t 5" or several at once: "t 5 4" pulses D5 and D4 together
+    scanning = false;
+    int pins[6]; int n = 0;
+    int i = 1;
+    while (i < (int)line.length() && n < 6) {
+      while (i < (int)line.length() && line[i] == ' ') i++;
+      if (i >= (int)line.length()) break;
+      pins[n++] = line.substring(i).toInt();
+      while (i < (int)line.length() && line[i] != ' ') i++;
+    }
+    for (int k = 0; k < n; k++) {
+      if (pins[k] < FIRST_PIN || pins[k] > LAST_PIN) { Serial.println("pins must be 2..19"); return; }
+    }
+    Serial.print(">> pulsing together:");
+    for (int k = 0; k < n; k++) { Serial.print(' '); Serial.print(pinName(pins[k])); pinMode(pins[k], OUTPUT); digitalWrite(pins[k], HIGH); }
+    Serial.println();
+    delay(1500);
+    for (int k = 0; k < n; k++) { digitalWrite(pins[k], LOW); pinMode(pins[k], INPUT); }
+  } else if (c == 'm') {
+    // "m 5": hold pin 5 HIGH, and drive every other pin LOW one at a time (finds active-low direction pins)
+    scanning = false;
+    int sp = line.substring(1).toInt();
+    if (sp < FIRST_PIN || sp > LAST_PIN) { Serial.println("pin must be 2..19"); return; }
+    for (uint8_t x = FIRST_PIN; x <= LAST_PIN; x++) {
+      if (x == sp || x == 8) continue;
+      Serial.print(">> "); Serial.print(pinName(sp)); Serial.print(" HIGH, "); Serial.print(pinName(x)); Serial.println(" LOW");
+      pinMode(sp, OUTPUT); digitalWrite(sp, HIGH);
+      pinMode(x, OUTPUT); digitalWrite(x, LOW);
+      delay(1500);
+      pinMode(x, INPUT); digitalWrite(sp, LOW); pinMode(sp, INPUT);
+      delay(500);
+    }
+    Serial.println("m done");
+  } else if (c == 'd') {
+    // mBot-style test: D5/D6 = PWM, D4/D7 = direction. Runs all 4 direction combos, both wheels on.
+    scanning = false;
+    pinMode(4, OUTPUT); pinMode(7, OUTPUT); pinMode(5, OUTPUT); pinMode(6, OUTPUT);
+    for (int step = 0; step < 4; step++) {
+      int d4 = step & 1, d7 = (step >> 1) & 1;
+      Serial.print("STEP "); Serial.print(step + 1);
+      Serial.print(": D4="); Serial.print(d4); Serial.print(" D7="); Serial.println(d7);
+      digitalWrite(4, d4); digitalWrite(7, d7);
+      analogWrite(5, 150); analogWrite(6, 150);
+      delay(2500);
+      analogWrite(5, 0); analogWrite(6, 0);
+      delay(1500);
+    }
+    digitalWrite(5, LOW); digitalWrite(6, LOW);
+    pinMode(4, INPUT); pinMode(7, INPUT); pinMode(5, INPUT); pinMode(6, INPUT);
+    Serial.println("d done");
+  } else if (c == 'c') {
+    // "c 13": WS2812 test on that pin: cycles red, green, blue, white on up to 4 LEDs
+    scanning = false; watching = false;
+    int p = line.substring(1).toInt();
+    if (p < FIRST_PIN || p > LAST_PIN) { Serial.println("pin must be 2..19"); return; }
+    if (strip) { delete strip; strip = nullptr; }
+    strip = new Adafruit_NeoPixel(4, p, NEO_GRB + NEO_KHZ800);
+    strip->begin(); strip->setBrightness(60);
+    const uint32_t cols[4] = {0xFF0000, 0x00FF00, 0x0000FF, 0xFFFFFF};
+    const char* names[4] = {"RED", "GREEN", "BLUE", "WHITE"};
+    for (int k = 0; k < 4; k++) {
+      Serial.print(">> "); Serial.print(pinName(p)); Serial.print(" "); Serial.println(names[k]);
+      for (int i = 0; i < 4; i++) strip->setPixelColor(i, cols[k]);
+      strip->show();
+      delay(1500);
+    }
+    strip->clear(); strip->show();
+    Serial.println("c done");
+  } else if (c == 'e') {
+    // sweep: WS2812 white on every free pin (skips known motor/buzzer/line pins and USB serial)
+    scanning = false; watching = false;
+    const uint8_t cand[] = {13, 9, 10, 3, 2, 14, 15, 16, 17, 18, 19};
+    for (uint8_t k = 0; k < sizeof(cand); k++) {
+      uint8_t p = cand[k];
+      Serial.print(">> WS2812 white on "); Serial.println(pinName(p));
+      if (strip) { delete strip; strip = nullptr; }
+      strip = new Adafruit_NeoPixel(4, p, NEO_GRB + NEO_KHZ800);
+      strip->begin(); strip->setBrightness(60);
+      for (int i = 0; i < 4; i++) strip->setPixelColor(i, 0xFFFFFF);
+      strip->show();
+      delay(1500);
+      strip->clear(); strip->show();
+      delay(300);
+      pinMode(p, INPUT);
+    }
+    Serial.println("e done");
+  } else if (c == 'i') {
+    // I2C scan on A4 (SDA) / A5 (SCL)
+    scanning = false; watching = false;
+    Wire.begin();
+    Serial.println(">> I2C scan (A4=SDA, A5=SCL)...");
+    int found = 0;
+    for (uint8_t addr = 1; addr < 127; addr++) {
+      Wire.beginTransmission(addr);
+      if (Wire.endTransmission() == 0) {
+        Serial.print("   device at 0x"); Serial.println(addr, HEX);
+        found++;
+      }
+    }
+    if (!found) Serial.println("   no I2C devices found");
+    Serial.println("i done");
+  } else if (c == 'u') {
+    // ultrasonic finder: try every (trig, echo) pair of free pins, report pairs that return an echo
+    scanning = false; watching = false;
+    const uint8_t cand[] = {2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19};
+    const uint8_t n = sizeof(cand);
+    Serial.println(">> ultrasonic search: hold a flat object ~20 cm in front of the sensor");
+    int hits = 0;
+    for (uint8_t a = 0; a < n; a++) {
+      for (uint8_t b = 0; b < n; b++) {
+        uint8_t trig = cand[a], echo = cand[b];
+        unsigned long d = 0;
+        for (int tries = 0; tries < 3 && !(d > 150 && d < 25000); tries++) {
+          if (a == b) {                       // single-wire mode: same pin triggers and listens
+            pinMode(trig, OUTPUT);
+            digitalWrite(trig, LOW); delayMicroseconds(5);
+            digitalWrite(trig, HIGH); delayMicroseconds(10);
+            digitalWrite(trig, LOW);
+            pinMode(trig, INPUT);
+          } else {
+            pinMode(echo, INPUT);
+            pinMode(trig, OUTPUT);
+            digitalWrite(trig, LOW); delayMicroseconds(5);
+            digitalWrite(trig, HIGH); delayMicroseconds(10);
+            digitalWrite(trig, LOW);
+          }
+          d = pulseIn(echo, HIGH, 30000UL);
+        }
+        if (d > 150 && d < 25000) {
+          Serial.print("   HIT trig="); Serial.print(pinName(trig));
+          Serial.print(" echo="); Serial.print(pinName(echo));
+          Serial.print(a == b ? " (single wire)" : "");
+          Serial.print(" -> "); Serial.print(d / 58.0, 1); Serial.println(" cm");
+          hits++;
+        }
+        pinMode(trig, INPUT);
+        delay(5);
+      }
+    }
+    if (!hits) Serial.println("   no echo found");
+    Serial.println("u done");
+  } else if (c == 'p') {
+    // "p 12" = single-wire ping on pin 12 (10 readings); "p 9 10" = trig 9, echo 10
+    scanning = false; watching = false;
+    int trig = -1, echo = -1;
+    String rest = line.substring(1); rest.trim();
+    int sp = rest.indexOf(' ');
+    if (sp < 0) { trig = rest.toInt(); echo = trig; }
+    else { trig = rest.substring(0, sp).toInt(); echo = rest.substring(sp + 1).toInt(); }
+    if (trig < FIRST_PIN || trig > LAST_PIN || echo < FIRST_PIN || echo > LAST_PIN) { Serial.println("pins must be 2..19"); return; }
+    Serial.print(">> ping trig="); Serial.print(pinName(trig)); Serial.print(" echo="); Serial.println(pinName(echo));
+    for (int k = 0; k < 10; k++) {
+      if (trig == echo) {
+        pinMode(trig, OUTPUT); digitalWrite(trig, LOW); delayMicroseconds(5);
+        digitalWrite(trig, HIGH); delayMicroseconds(10); digitalWrite(trig, LOW);
+        pinMode(trig, INPUT);
+      } else {
+        pinMode(echo, INPUT); pinMode(trig, OUTPUT);
+        digitalWrite(trig, LOW); delayMicroseconds(5);
+        digitalWrite(trig, HIGH); delayMicroseconds(10); digitalWrite(trig, LOW);
+      }
+      unsigned long d = pulseIn(echo, HIGH, 30000UL);
+      if (d == 0) Serial.println("   no echo");
+      else { Serial.print("   "); Serial.print(d); Serial.print(" us = "); Serial.print(d / 58.0, 1); Serial.println(" cm"); }
+      delay(500);
+    }
+    pinMode(trig, INPUT);
+    Serial.println("p done");
+  } else if (c == 'v') {
+    // servo test: "v 9" sends servo pulses (1ms..2ms) on that pin for ~3s
+    scanning = false;
+    int p = line.substring(1).toInt();
+    if (p < FIRST_PIN || p > LAST_PIN) { Serial.println("pin must be 2..19"); return; }
+    Serial.print(">> servo test on "); Serial.println(pinName(p));
+    pinMode(p, OUTPUT);
+    for (int rep = 0; rep < 3; rep++) {
+      static const int widths[3] = {600, 1500, 2400};
+      for (int w = 0; w < 3; w++) {
+        int us = widths[w];
+        for (int k = 0; k < 25; k++) { digitalWrite(p, HIGH); delayMicroseconds(us); digitalWrite(p, LOW); delay(20); }
+      }
+    }
+    pinMode(p, INPUT);
+  }
+}

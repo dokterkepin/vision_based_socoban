@@ -1,0 +1,25 @@
+{
+  "_comment": "Measure field_width_mm / field_height_mm from tag CENTER to tag CENTER. Measure each object's marker height from the table to the printed tag surface.",
+
+  "camera": {
+    "source": "/dev/video_c920",
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "calibration": "calibration/c920_charuco_calibration.npz"
+  },
+
+  "field": {
+    "tag_family": "DICT_APRILTAG_36h11",
+    "corner_ids": [0, 1, 2, 3],
+    "field_width_mm": 470.0,
+    "field_height_mm": 480.0
+  },
+
+  "objects": {
+    "4": {"name": "robot",     "height_mm": 110.0, "radius_mm": 90.0, "color": [0, 200, 0]},
+    "5": {"name": "pocketbot", "height_mm": 60.0,  "radius_mm": 60.0, "color": [0, 120, 255]},
+    "6": {"name": "cube",      "height_mm": 100.0, "radius_mm": 30.0, "color": [255, 160, 0]},
+    "7": {"name": "target",    "height_mm": 80.0,  "radius_mm": 30.0, "color": [200, 0, 200]}
+  }
+}

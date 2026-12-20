@@ -1,0 +1,33 @@
+#include <Arduino.h>
+
+// IR receiver finder: point the remote at the small black component near the buzzer and press buttons.
+// An IR receiver idles HIGH and pulses LOW. We count LOW pulses per pin in 150 ms windows.
+// Candidate pins: every digital pin except USB serial (0,1), motors, buzzer.
+
+const uint8_t pins[] = {2, 3, 9, 10, 11, 12, 13};
+
+void setup() {
+  Serial.begin(9600);
+  for (uint8_t i = 0; i < sizeof(pins); i++) pinMode(pins[i], INPUT_PULLUP);
+  Serial.println("IR test: press buttons on the remote, pointing at the receiver near the buzzer");
+}
+
+void loop() {
+  uint8_t last[sizeof(pins)];
+  uint16_t edges[sizeof(pins)] = {0};
+  for (uint8_t i = 0; i < sizeof(pins); i++) last[i] = digitalRead(pins[i]);
+
+  unsigned long start = millis();
+  while (millis() - start < 150) {
+    for (uint8_t i = 0; i < sizeof(pins); i++) {
+      uint8_t v = digitalRead(pins[i]);
+      if (v != last[i]) { edges[i]++; last[i] = v; }
+    }
+  }
+  for (uint8_t i = 0; i < sizeof(pins); i++) {
+    if (edges[i] >= 6) {   // a real IR burst has many edges; ignores slow line-sensor changes
+      Serial.print("IR activity on D"); Serial.print(pins[i]);
+      Serial.print(" ("); Serial.print(edges[i]); Serial.println(" edges)");
+    }
+  }
+}

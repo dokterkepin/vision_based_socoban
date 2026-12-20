@@ -1,0 +1,45 @@
+#include <Arduino.h>
+#include <Adafruit_NeoPixel.h>
+#include "pins.h"
+
+Adafruit_NeoPixel leds(RGB_LED_COUNT, RGB_LED_PIN, NEO_GRB + NEO_KHZ800);
+
+// Single-wire ultrasonic: 10 us pulse out, then listen on the same pin.
+// Returns distance in cm, or -1 if no echo.
+float readDistanceCm() {
+  pinMode(ULTRASONIC_PIN, OUTPUT);
+  digitalWrite(ULTRASONIC_PIN, LOW);
+  delayMicroseconds(5);
+  digitalWrite(ULTRASONIC_PIN, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(ULTRASONIC_PIN, LOW);
+  pinMode(ULTRASONIC_PIN, INPUT);
+  unsigned long us = pulseIn(ULTRASONIC_PIN, HIGH, 30000UL);
+  if (us == 0) return -1;
+  return us / 58.0;
+}
+
+void setup() {
+  Serial.begin(9600);
+  pinMode(LINE_LEFT, INPUT);
+  pinMode(LINE_RIGHT, INPUT);
+  leds.begin();
+  leds.setBrightness(60);
+  for (int i = 0; i < RGB_LED_COUNT; i++) {
+    leds.setPixelColor(i, leds.Color(128, 0, 128));  // purple = red + blue
+  }
+  leds.show();
+}
+
+void loop() {
+  int left = digitalRead(LINE_LEFT);    // 0 = white, 1 = black
+  int right = digitalRead(LINE_RIGHT);
+  float cm = readDistanceCm();
+
+  Serial.print("line L="); Serial.print(left);
+  Serial.print(" R="); Serial.print(right);
+  Serial.print("  |  distance: ");
+  if (cm < 0) Serial.println("no echo");
+  else { Serial.print(cm, 1); Serial.println(" cm"); }
+  delay(200);
+}

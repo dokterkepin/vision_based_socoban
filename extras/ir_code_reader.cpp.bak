@@ -1,0 +1,26 @@
+#include <Arduino.h>
+#include <IRremote.hpp>
+#include "pins.h"
+
+void setup() {
+  Serial.begin(9600);
+  IrReceiver.begin(IR_RECEIVER_PIN);
+  Serial.println("IR code reader: press a button on the remote");
+}
+
+void loop() {
+  if (IrReceiver.decode()) {
+    if (IrReceiver.decodedIRData.flags & IRDATA_FLAGS_IS_REPEAT) {
+      Serial.println("  (repeat: button held)");
+    } else if (IrReceiver.decodedIRData.protocol == UNKNOWN) {
+      Serial.println("unknown protocol (raw signal)");
+    } else {
+      Serial.print("button code: 0x");
+      Serial.print(IrReceiver.decodedIRData.command, HEX);
+      Serial.print("   (protocol ");
+      Serial.print(getProtocolString(IrReceiver.decodedIRData.protocol));
+      Serial.println(")");
+    }
+    IrReceiver.resume();
+  }
+}
