@@ -11,7 +11,7 @@ from this folder (`vision/`).
 
 Keys: `g` start the push, space cancel, `r` re-measure the field (after moving the camera
 or the field), `s` save screenshots, `q` quit (stops the robot).
-Useful options: `--speed`, `--port`, `--skip-cal`, `--win-width`, `--map-win-width`.
+Useful options: `--speed`, `--port`, `--skip-cal`, `--scale` (window size, default 0.18; try 0.3 or 0.5).
 
 ## When the camera or field moves
 No calibration file to run. The camera lens calibration (`calibration/c920_charuco_calibration.npz`)

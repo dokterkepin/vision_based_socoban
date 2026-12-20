@@ -182,10 +182,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config", default=None)
     ap.add_argument("--source", default=None, help="override camera source")
-    ap.add_argument("--display-scale", type=float, default=0.35, help="size of the text and outlines drawn on the camera view (smaller = bigger text); does NOT change the window size, use --win-width")
-    ap.add_argument("--map-width", type=int, default=520, help="resolution the map is drawn at, in pixels (window size is separate)")
-    ap.add_argument("--win-width", type=int, default=340, help="camera window width in pixels (fixed; set it bigger or smaller here)")
-    ap.add_argument("--map-win-width", type=int, default=240, help="map window width in pixels (fixed; set it bigger or smaller here)")
+    ap.add_argument("--scale", type=float, default=0.18, help="window size as a fraction of the 1920x1080 camera frame: 0.18 is small, 0.3 medium, 0.5 large (the map window follows)")
+    ap.add_argument("--map-width", type=int, default=520, help="resolution the map is drawn at, in pixels")
     ap.add_argument("--log", default=None, help="CSV file name written to vision/output/")
     ap.add_argument("--drive", action="store_true", help="click a goal on the map, robot drives there")
     ap.add_argument("--push", action="store_true", help="drive mode plus the push task (key g); implies --drive")
@@ -244,13 +242,14 @@ def main():
     flags = cv2.WINDOW_AUTOSIZE | cv2.WINDOW_GUI_NORMAL
     cv2.namedWindow("camera", flags)
     cv2.namedWindow("map", flags)
-    map_k = args.map_width / args.map_win_width        # map image pixels per shown pixel
-    cam_show_w = args.win_width
-    cam_show_h = int(args.win_width * cam["height"] / cam["width"])
+    cam_show_w = int(cam["width"] * args.scale)
+    cam_show_h = int(cam["height"] * args.scale)
+    map_win_w = int(cam_show_w * 0.7)                  # the map window follows the camera window size
+    map_k = args.map_width / map_win_w                 # map image pixels per shown pixel
     map_h = ws.height_mm * map_scale + 2 * MAP_MARGIN_PX
-    map_show_h = int(args.map_win_width * map_h / args.map_width)
+    map_show_h = int(map_win_w * map_h / args.map_width)
     cv2.moveWindow("camera", 40, 80)
-    cv2.moveWindow("map", 40 + args.win_width + 60, 80)
+    cv2.moveWindow("map", 40 + cam_show_w + 60, 80)
     cv2.setMouseCallback("map", on_mouse)
 
     def read_frame():
@@ -304,10 +303,10 @@ def main():
                 elif age < HOLD_S.get(mid, 5.0):
                     merged[mid] = replace(p, name=p.name + " (last)")
         state["poses"] = merged
-        draw_camera(frame, ws, markers, poses, state["fps"], detect_ms, max(1.0, 0.5 / args.display_scale))
+        draw_camera(frame, ws, markers, poses, state["fps"], detect_ms, max(1.0, 0.25 / args.scale))
         cv2.imshow("camera", cv2.resize(frame, (cam_show_w, cam_show_h), interpolation=cv2.INTER_AREA))
         map_img = draw_map(ws, list(merged.values()), args.map_width, state["goal"], state["task"])
-        cv2.imshow("map", cv2.resize(map_img, (args.map_win_width, map_show_h), interpolation=cv2.INTER_AREA))
+        cv2.imshow("map", cv2.resize(map_img, (map_win_w, map_show_h), interpolation=cv2.INTER_AREA))
 
         key = cv2.waitKey(1) & 0xFF
         if key == ord("q"):
