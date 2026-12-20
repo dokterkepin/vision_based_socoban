@@ -227,8 +227,8 @@ def main():
     def on_mouse(event, px, py, flags, param):
         if event != cv2.EVENT_LBUTTONDOWN or robot is None:
             return
-        x = (px - MAP_MARGIN_PX) / map_scale
-        y = (py - MAP_MARGIN_PX) / map_scale
+        x = (px * map_k - MAP_MARGIN_PX) / map_scale
+        y = (py * map_k - MAP_MARGIN_PX) / map_scale
         if -arena_m <= x <= ws.width_mm + arena_m and -arena_m <= y <= ws.height_mm + arena_m:
             if state["task"] is not None and not state["task"].finished:
                 print("push task running: press space to cancel it first")
@@ -239,17 +239,19 @@ def main():
         else:
             print("goal is outside the allowed area, ignored")
 
-    # resizable windows: start small, drag the corner to change. Mouse clicks are reported in image
-    # coordinates by OpenCV, so click-to-drive stays correct at any window size.
-    flags = cv2.WINDOW_NORMAL | cv2.WINDOW_KEEPRATIO
+    # Plain fixed-size windows with normal title bars (no Qt toolbar), like the other project's
+    # detect_markers.py, so the window manager can move them. We scale the images ourselves, so
+    # clicks on the map are converted back with map_k.
+    flags = cv2.WINDOW_AUTOSIZE | cv2.WINDOW_GUI_NORMAL
     cv2.namedWindow("camera", flags)
-    cv2.resizeWindow("camera", args.win_width, int(args.win_width * cam["height"] / cam["width"]))
     cv2.namedWindow("map", flags)
+    map_k = args.map_width / args.map_win_width        # map image pixels per shown pixel
+    cam_show_w = args.win_width
+    cam_show_h = int(args.win_width * cam["height"] / cam["width"])
     map_h = ws.height_mm * map_scale + 2 * MAP_MARGIN_PX
-    cv2.resizeWindow("map", args.map_win_width, int(args.map_win_width * map_h / args.map_width))
-    # Start the windows apart, with a gap; the window manager lets you drag them afterwards.
+    map_show_h = int(args.map_win_width * map_h / args.map_width)
     cv2.moveWindow("camera", 40, 80)
-    cv2.moveWindow("map", 40 + args.win_width * 2 + 120, 80)
+    cv2.moveWindow("map", 40 + args.win_width + 60, 80)
     cv2.setMouseCallback("map", on_mouse)
 
     def read_frame():
@@ -304,9 +306,9 @@ def main():
                     merged[mid] = replace(p, name=p.name + " (last)")
         state["poses"] = merged
         draw_camera(frame, ws, markers, poses, state["fps"], detect_ms, max(1.0, 0.5 / args.display_scale))
-        cv2.imshow("camera", cv2.resize(frame, None, fx=args.display_scale, fy=args.display_scale))
+        cv2.imshow("camera", cv2.resize(frame, (cam_show_w, cam_show_h), interpolation=cv2.INTER_AREA))
         map_img = draw_map(ws, list(merged.values()), args.map_width, state["goal"], state["task"])
-        cv2.imshow("map", map_img)
+        cv2.imshow("map", cv2.resize(map_img, (args.map_win_width, map_show_h), interpolation=cv2.INTER_AREA))
 
         key = cv2.waitKey(1) & 0xFF
         if key == ord("q"):

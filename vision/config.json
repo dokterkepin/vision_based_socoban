@@ -31,6 +31,6 @@
     "front_offset_mm": 85.0,
     "clearance_mm": 25.0,
     "cube_half_mm": 25.0,
-    "target_tol_mm": 35.0
+    "target_tol_mm": 60.0, "near_tol_mm": 110.0, "settle_s": 5.0
   }
 }

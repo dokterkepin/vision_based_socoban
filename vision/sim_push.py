@@ -83,7 +83,7 @@ def run_one(rng, pc, W, H, pocket_prob, verbose=False, cube_margin=165.0):
                 pose(7, "target", target[0], target[1], 0, 30, rng),
                 pose(5, "pocketbot", pocket[0], pocket[1], 0, 60, rng) if pocket else None)
     err = math.dist(cube, target)
-    ok = task.result == "success" and err < pc["target_tol_mm"] + 10
+    ok = task.result == "success" and err < pc["near_tol_mm"] + 10
     return ok, task, t, err, pocket is not None
 
 

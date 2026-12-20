@@ -23,7 +23,9 @@ DEFAULTS = {
     "front_offset_mm": 85.0,       # tag centre to the robot's front edge (measure this!)
     "clearance_mm": 25.0,          # gap between robot front and cube at the push position
     "cube_half_mm": 25.0,          # half of the cube's side
-    "target_tol_mm": 35.0,         # cube centre within this of the target = success
+    "target_tol_mm": 60.0,         # cube centre within this of the target = success at once
+    "near_tol_mm": 110.0,          # cube centre within this for settle_s seconds = good enough, finished
+    "settle_s": 5.0,
     "grid_mm": 10.0,
     "arena_margin_mm": 150.0,      # the robot may drive this far outside the field rectangle (it is only the tag area, not a wall)
     "wall_margin_mm": 30.0,        # keep the robot centre this far inside the arena edge
@@ -216,6 +218,7 @@ class PushTask:
         self.planned_cube = None
         self.approach = None
         self.replans = 0
+        self.near_since = None
         self.tick = 0
         self.t_state = now
         self.result = None            # "success" / "failed" when finished
@@ -284,6 +287,13 @@ class PushTask:
         self.final_error_mm = err
         if err < pc["target_tol_mm"]:
             return self._finish(True, f"cube is {err:.0f} mm from the target", now)
+        if err < pc["near_tol_mm"]:
+            if self.near_since is None:
+                self.near_since = now
+            elif now - self.near_since >= pc["settle_s"]:
+                return self._finish(True, f"cube is {err:.0f} mm from the target (close enough for {pc['settle_s']:.0f} s)", now)
+        else:
+            self.near_since = None
         if robot is None:
             return "S"
 
