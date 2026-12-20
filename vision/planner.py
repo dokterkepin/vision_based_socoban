@@ -25,7 +25,8 @@ DEFAULTS = {
     "cube_half_mm": 25.0,          # half of the cube's side
     "target_tol_mm": 35.0,         # cube centre within this of the target = success
     "grid_mm": 10.0,
-    "wall_margin_mm": 30.0,        # keep the robot centre this far inside the field
+    "arena_margin_mm": 150.0,      # the robot may drive this far outside the field rectangle (it is only the tag area, not a wall)
+    "wall_margin_mm": 30.0,        # keep the robot centre this far inside the arena edge
     "obstacle_margin_mm": 15.0,
     "align_tol_deg": 10.0,
     "preapproach_mm": 90.0,        # first stop this far behind the push position, so sideways error is corrected before contact
@@ -46,6 +47,12 @@ class PlanError(Exception):
     pass
 
 
+def arena(W, H, pc):
+    """Area the robot may use: the field rectangle plus arena_margin_mm on every side."""
+    m = pc["arena_margin_mm"]
+    return -m, -m, W + m, H + m
+
+
 def seg_dist(a, b, p):
     ax, ay = a
     bx, by = b
@@ -55,16 +62,17 @@ def seg_dist(a, b, p):
     return math.hypot(p[0] - (ax + t * dx), p[1] - (ay + t * dy))
 
 
-def astar(start, goal, W, H, circles, grid, wall):
+def astar(start, goal, bounds, circles, grid, wall):
     """circles: [(x, y, r)] already inflated. Returns a list of points start..goal."""
-    nx, ny = int(W // grid) + 1, int(H // grid) + 1
+    x0, y0, x1, y1 = bounds
+    nx, ny = int((x1 - x0) // grid) + 1, int((y1 - y0) // grid) + 1
 
     def cell(p):
-        return (min(max(int(round(p[0] / grid)), 0), nx - 1), min(max(int(round(p[1] / grid)), 0), ny - 1))
+        return (min(max(int(round((p[0] - x0) / grid)), 0), nx - 1), min(max(int(round((p[1] - y0) / grid)), 0), ny - 1))
 
     def free(c):
-        x, y = c[0] * grid, c[1] * grid
-        if x < wall or x > W - wall or y < wall or y > H - wall:
+        x, y = x0 + c[0] * grid, y0 + c[1] * grid
+        if x < x0 + wall or x > x1 - wall or y < y0 + wall or y > y1 - wall:
             return False
         return all(math.hypot(x - cx, y - cy) >= r for cx, cy, r in circles)
 
@@ -94,12 +102,12 @@ def astar(start, goal, W, H, circles, grid, wall):
     cells = [g]
     while cells[-1] != s:
         cells.append(prev[cells[-1]])
-    pts = [(c[0] * grid, c[1] * grid) for c in reversed(cells)]
+    pts = [(x0 + c[0] * grid, y0 + c[1] * grid) for c in reversed(cells)]
     pts[0], pts[-1] = start, goal
     return pts
 
 
-def smooth(pts, circles, W, H, wall):
+def smooth(pts, circles):
     """String pulling: skip waypoints whenever the straight segment is collision free."""
     def ok(a, b):
         return all(seg_dist(a, b, (cx, cy)) >= r for cx, cy, r in circles)
@@ -125,9 +133,10 @@ def push_geometry(cube_xy, target_xy, pocket, W, H, pc):
     u = ((tx - cx) / d, (ty - cy) / d)
     standoff = pc["front_offset_mm"] + pc["cube_half_mm"] + pc["clearance_mm"]
     P = (cx - u[0] * standoff, cy - u[1] * standoff)
+    x0, y0, x1, y1 = arena(W, H, pc)
     wall = pc["wall_margin_mm"]
-    if not (wall <= P[0] <= W - wall and wall <= P[1] <= H - wall):
-        raise PlanError("no room behind the cube to push it toward the target (push position is outside the field)")
+    if not (x0 + wall <= P[0] <= x1 - wall and y0 + wall <= P[1] <= y1 - wall):
+        raise PlanError("no room behind the cube to push it toward the target (push position is outside the allowed area)")
 
     inflate = pc["robot_half_width_mm"] + pc["obstacle_margin_mm"]
     cube_r = pc["cube_half_mm"] * math.sqrt(2) + inflate
@@ -167,6 +176,8 @@ def choose_goal(cube_xy, target_xy, pocket, W, H, pc):
 def make_plan(robot_xy, cube_xy, target_xy, pocket, W, H, pc):
     """Returns dict(route=[...], push_pos=(x,y), u=(ux,uy)). Raises PlanError with the reason."""
     P, u, circles = push_geometry(cube_xy, target_xy, pocket, W, H, pc)
+    bounds = arena(W, H, pc)
+    x0, y0, x1, y1 = bounds
     wall = pc["wall_margin_mm"]
     cx, cy = cube_xy
     start = robot_xy
@@ -177,17 +188,17 @@ def make_plan(robot_xy, cube_xy, target_xy, pocket, W, H, pc):
             k = (r + 8.0) / max(dd, 1e-6)
             start = (ccx + (start[0] - ccx) * k, ccy + (start[1] - ccy) * k)
             prefix.append(start)
-    start = (min(max(start[0], wall), W - wall), min(max(start[1], wall), H - wall))
+    start = (min(max(start[0], x0 + wall), x1 - wall), min(max(start[1], y0 + wall), y1 - wall))
     standoff = pc["front_offset_mm"] + pc["cube_half_mm"] + pc["clearance_mm"]
     stage = P
-    for extra in range(int(pc["preapproach_mm"]), 0, -10):      # furthest staging point that is still inside the field
+    for extra in range(int(pc["preapproach_mm"]), 0, -10):      # furthest staging point that is still inside the arena
         q = (cx - u[0] * (standoff + extra), cy - u[1] * (standoff + extra))
-        if wall <= q[0] <= W - wall and wall <= q[1] <= H - wall and all(
+        if x0 + wall <= q[0] <= x1 - wall and y0 + wall <= q[1] <= y1 - wall and all(
                 math.hypot(q[0] - ex, q[1] - ey) >= r for ex, ey, r in circles[1:]):
             stage = q
             break
-    path = astar(start, stage, W, H, circles, pc["grid_mm"], wall)
-    route = smooth(path, circles, W, H, wall)
+    path = astar(start, stage, bounds, circles, pc["grid_mm"], wall)
+    route = smooth(path, circles)
     route = [robot_xy] + prefix + route[1:] if prefix else route
     return {"route": route, "push_pos": P, "u": u}
 
@@ -265,8 +276,9 @@ class PushTask:
             if self.cube is None and now - self.t0 <= 3.0:
                 return "S"
             return self._finish(False, "cube tag (6) not visible", now)
-        if robot is not None and not (-20 <= robot.x_mm <= self.W + 20 and -20 <= robot.y_mm <= self.H + 20):
-            return self._finish(False, "robot left the field", now)
+        x0, y0, x1, y1 = arena(self.W, self.H, pc)
+        if robot is not None and not (x0 - 50 <= robot.x_mm <= x1 + 50 and y0 - 50 <= robot.y_mm <= y1 + 50):
+            return self._finish(False, "robot went too far outside the field", now)
 
         err = math.hypot(self.cube[0] - self.target[0], self.cube[1] - self.target[1])
         self.final_error_mm = err

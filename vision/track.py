@@ -30,9 +30,6 @@ MAP_PX_PER_MM = 1.0   # changed at runtime to fit the window
 MAP_MARGIN_PX = 28
 ROBOT_ID = 4
 
-EDGE_MARGIN_MM = 20.0     # refuse goals / stop if the robot is outside the field by this much
-
-
 def open_camera(cam):
     src = str(cam["source"])
     idx = src.replace("/dev/video_c920", "")
@@ -133,6 +130,7 @@ def draw_map(ws, poses, map_width_px=900, goal=None, task=None):
         cv2.line(img, to_px(x, 0), to_px(x, ws.height_mm), (235, 235, 235), 1)
     for y in np.arange(0, ws.height_mm + 1, 50):
         cv2.line(img, to_px(0, y), to_px(ws.width_mm, y), (235, 235, 235), 1)
+    cv2.rectangle(img, (2, 2), (map_width_px - 3, h_px - 3), (210, 210, 210), 1)     # edge of the usable arena
     cv2.rectangle(img, to_px(0, 0), to_px(ws.width_mm, ws.height_mm), (0, 0, 0), 2)
     for i, (x, y) in ws.field_world.items():
         cv2.putText(img, f"F{i}", (to_px(x, y)[0] - 12, to_px(x, y)[1] - 10),
@@ -215,15 +213,18 @@ def main():
     robot = Robot(args.port, speed=args.speed) if args.drive else None
     state = {"goal": None, "approach": None, "task": None, "poses": {}, "start_push": False, "quit": False, "last": time.monotonic(), "fps": 0.0}
     t0 = state["last"]
+    global MAP_MARGIN_PX
+    MAP_MARGIN_PX = int(arena_m * args.map_width / (ws.width_mm + 2 * arena_m))   # room to draw the arena around the field
     map_scale = (args.map_width - 2 * MAP_MARGIN_PX) / ws.width_mm
     pcfg = plan_cfg(cfg)
+    arena_m = pcfg["arena_margin_mm"]      # the robot may use this much space around the field rectangle
 
     def on_mouse(event, px, py, flags, param):
         if event != cv2.EVENT_LBUTTONDOWN or robot is None:
             return
         x = (px - MAP_MARGIN_PX) / map_scale
         y = (py - MAP_MARGIN_PX) / map_scale
-        if EDGE_MARGIN_MM <= x <= ws.width_mm - EDGE_MARGIN_MM and EDGE_MARGIN_MM <= y <= ws.height_mm - EDGE_MARGIN_MM:
+        if -arena_m <= x <= ws.width_mm + arena_m and -arena_m <= y <= ws.height_mm + arena_m:
             if state["task"] is not None and not state["task"].finished:
                 print("push task running: press space to cancel it first")
                 return
@@ -231,7 +232,7 @@ def main():
             state["approach"] = Approach(x, y, time.monotonic())
             print(f"goal set: ({x:.0f}, {y:.0f}) mm")
         else:
-            print("goal is outside the field, ignored")
+            print("goal is outside the allowed area, ignored")
 
     # resizable windows: start small, drag the corner to change. Mouse clicks are reported in image
     # coordinates by OpenCV, so click-to-drive stays correct at any window size.
@@ -315,15 +316,16 @@ def main():
             p = frame_step()
             if p is not None and cmd != "S" and not inside(p):
                 robot.stop()
-                raise RuntimeError("robot left the field during the test")
+                raise RuntimeError("robot went too far outside the field during the test")
             robot.send(cmd)
             if p is not None:
                 seen.append(p)
         return seen
 
     def inside(p):
-        return (-EDGE_MARGIN_MM <= p.x_mm <= ws.width_mm + EDGE_MARGIN_MM
-                and -EDGE_MARGIN_MM <= p.y_mm <= ws.height_mm + EDGE_MARGIN_MM)
+        # the field rectangle is only the tag area, not a wall: allow the whole arena plus a safety band
+        lim = arena_m + 50.0
+        return -lim <= p.x_mm <= ws.width_mm + lim and -lim <= p.y_mm <= ws.height_mm + lim
 
     def settled_pose(seconds=0.8, need=5, timeout=6.0):
         """Wait `seconds` for the robot to stop moving, then average the next `need` tracked frames.
@@ -375,7 +377,7 @@ def main():
     def drive_step(p, cal, tick):
         """Click-to-drive: every goal ends (reached, accepted at closest approach, cancelled, timed out)."""
         if p is not None and not inside(p):
-            return finish("robot left the field: goal cancelled, robot stopped")
+            return finish("robot went too far outside the field: goal cancelled, robot stopped")
         ap_ = state["approach"]
         cmd, outcome = ap_.step(p, cal, tick, time.monotonic())
         if outcome == "reached":
