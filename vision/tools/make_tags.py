@@ -1,19 +1,21 @@
 """Make a printable A4 PDF of AprilTag 36h11 markers at an exact size.
 
-  python3 vision/make_tags.py                      # IDs 4-7, 50 mm, names from config.json
-  python3 vision/make_tags.py --ids 4 5 --size-mm 60
+  python3 vision/tools/make_tags.py                      # IDs 4-7, 50 mm, names from config.json
+  python3 vision/tools/make_tags.py --ids 4 5 --size-mm 60
 
 Print at 100 % / "actual size" (no "fit to page"), then measure one tag with a ruler:
 the black square must be exactly --size-mm wide.
 """
 
 import argparse
+import sys
+from pathlib import Path
 
 import cv2
-import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from workspace import VISION_DIR, load_config
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # find "perception"
+from perception.workspace import VISION_DIR, load_config
 
 DPI = 300
 A4_PX = (2480, 3508)   # 210 x 297 mm at 300 dpi

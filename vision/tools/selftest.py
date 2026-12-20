@@ -5,17 +5,19 @@ field tags on the table and object tags at known heights, positions and headings
 runs the detector and compares. Tests the camera above both sides of the field frame
 (the y axis can point up or down in the image depending on how the tags are laid out).
 
-  python3 vision/selftest.py          # prints errors, writes vision/output/selftest_*.png
+  python3 vision/tools/selftest.py          # prints errors, writes vision/output/selftest_*.png
 """
 
 import math
+import sys
 import tempfile
 from pathlib import Path
 
 import cv2
 import numpy as np
 
-from workspace import VISION_DIR, Workspace, load_config
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # find "perception"
+from perception.workspace import VISION_DIR, Workspace, load_config
 
 TAG_MM = 50.0
 TRUTH = [  # id, x, y, yaw_deg (object height comes from config.json)

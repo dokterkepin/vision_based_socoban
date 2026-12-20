@@ -21,7 +21,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-VISION_DIR = Path(__file__).resolve().parent
+VISION_DIR = Path(__file__).resolve().parents[1]      # the vision/ folder
 
 
 def load_config(path=None):

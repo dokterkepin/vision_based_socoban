@@ -16,7 +16,7 @@ Plan
 import heapq
 import math
 
-from controller import Approach, heading_deg, turn_cmd, steer_to, wrap_deg
+from control.controller import Approach, heading_deg, turn_cmd, steer_to, wrap_deg
 
 DEFAULTS = {
     "robot_half_width_mm": 55.0,   # half of the robot's width: clearance needed beside obstacles

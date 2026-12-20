@@ -1,7 +1,7 @@
 """Offline simulation of the push task: no camera, no robot.
 
-  python3 vision/sim_push.py                 # 100 random scenarios
-  python3 vision/sim_push.py -n 300 --pocketbot 0.5 --seed 3
+  python3 vision/tools/sim_push.py                 # 100 random scenarios
+  python3 vision/tools/sim_push.py -n 300 --pocketbot 0.5 --seed 3
 
 A simple two-wheel robot model (drive straight / turn in place, one frame of command delay,
 heading drift, camera noise) pushes a cube with its front edge. It exercises the real
@@ -15,11 +15,11 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import json
 
-from planner import PushTask, plan_cfg
+from control.planner import PushTask, plan_cfg
 
 DT = 0.07            # camera frame interval (about 15 fps)
 V_FWD = 90.0         # mm/s
@@ -96,7 +96,7 @@ def main():
     ap.add_argument("--verbose", action="store_true", help="print the task log (use with -n 1)")
     args = ap.parse_args()
 
-    cfg = json.loads((Path(__file__).resolve().parent / "config.json").read_text())
+    cfg = json.loads((Path(__file__).resolve().parents[1] / "config.json").read_text())
     pc = plan_cfg(cfg)
     W, H = cfg["field"]["field_width_mm"], cfg["field"]["field_height_mm"]
     rng = random.Random(args.seed)

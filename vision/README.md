@@ -1,34 +1,38 @@
-# Vision: robot detection and workspace mapping
+# Vision-based Sokoban
 
-Same camera (Logitech C920, 1920x1080) and same ChArUco intrinsics as the previous
-project (`calibration/c920_charuco_calibration.npz`), so no recalibration is needed as
-long as the resolution stays 1920x1080. All markers are AprilTag 36h11.
-
-## Setup
-1. **Field tags 0-3** (`calibration/field_tags_0-3.pdf`, same as last project): place them
-   at the four corners of the workspace: 0 = origin, 1 = along +x, 2 = opposite corner,
-   3 = along +y.
-2. Measure the tag-**center**-to-tag-center distances 0->1 and 0->3 and put them in
-   `config.json` as `field_width_mm` and `field_height_mm`.
-3. **Object tags**: `python3 make_tags.py` writes `calibration/object_tags.pdf`
-   (IDs 4 robot, 5 pocketbot, 6 cylinder, 7 target, 50 mm). Print at 100 %, check
-   one tag with a ruler is 50 mm.
-4. Stick the robot tag flat on top of the robot, centered, with the "^ front" side
-   toward the robot's front.
-5. Measure each tag's height above the table and set `height_mm` in `config.json`.
-   This matters: with the camera ~65 cm high, ignoring a 10 cm height shifts the
-   position by about 2 cm (see the self-test output).
+A global camera (Logitech C920, 1920x1080) tracks AprilTag markers (36h11) and drives the
+robot over USB serial. The robot pushes a cube (tag 6) to a target (tag 7). Run everything
+from this folder (`vision/`).
 
 ## Run
-    python3 track.py                    # live camera + map windows
-    python3 track.py --log run1.csv     # also log poses to output/run1.csv
-    python3 selftest.py                 # offline check, no camera needed
+    python3 track.py                         # camera + map windows only
+    python3 track.py --drive                 # click on the map: the robot drives there
+    python3 track.py --push --log push1.csv  # press g: push the cube to the target
 
-Keys in the live view: `q` quit, `s` save screenshots to `output/`.
+Keys: `g` start the push, space cancel, `r` re-measure the field (after moving the camera
+or the field), `s` save screenshots, `q` quit (stops the robot).
+Useful options: `--speed`, `--port`, `--skip-cal`, `--win-width`, `--map-win-width`.
 
-## How positions are computed
-The camera pose is estimated from the four field tags every frame (`solvePnP`, keeps
-the last good pose if a field tag is briefly hidden, shown as `field: held`). Each object
-tag's pixel ray is intersected with the plane at that tag's height, which removes the
-parallax error a plain table homography would have for elevated markers.
-Frame: origin at tag 0, x toward tag 1, y toward tag 3, mm; yaw from +x toward +y.
+## When the camera or field moves
+No calibration file to run. The camera lens calibration (`calibration/c920_charuco_calibration.npz`)
+stays valid at 1920x1080. The camera *position* is measured from the four field tags (0-3)
+when the program starts and then frozen; press `r` after moving the camera.
+If you move the field tags, also update `field_width_mm` / `field_height_mm` in `config.json`.
+
+## Layout
+    track.py            main program (camera, windows, keys, serial, push task)
+    config.json         camera, field size, tag heights, planner settings
+    perception/         workspace.py: tag detection, field pose, pixel -> field mm
+    control/            controller.py (drive to a point), planner.py (push planner),
+                        robot.py (serial link to the Arduino)
+    tools/              sim_push.py (offline push simulator), make_tags.py (printable
+                        tags), selftest.py (offline geometry check)
+    calibration/        camera calibration file and printable tag PDFs
+    output/             logs and screenshots written at run time (git-ignored)
+
+Frame: origin at tag 0, x toward tag 1, y toward tag 3, millimetres; yaw from +x toward +y.
+Firmware for the Arduino is in `../src/main.cpp` (PlatformIO).
+
+## Other commands
+    python3 tools/sim_push.py -n 200 --pocketbot 0.5      # test the planner without hardware
+    python3 tools/make_tags.py                            # print object tags

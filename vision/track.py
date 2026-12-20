@@ -17,15 +17,14 @@ import subprocess
 import textwrap
 import time
 from dataclasses import replace
-from pathlib import Path
 
 import cv2
 import numpy as np
 
-from controller import Approach, wrap_deg
-from planner import PushTask, plan_cfg
-from robot import Robot
-from workspace import VISION_DIR, Workspace, load_config
+from control.controller import Approach, wrap_deg
+from control.planner import PushTask, plan_cfg
+from control.robot import Robot
+from perception.workspace import VISION_DIR, Workspace, load_config
 
 MAP_PX_PER_MM = 1.0   # changed at runtime to fit the window
 MAP_MARGIN_PX = 28
