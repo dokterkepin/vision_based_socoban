@@ -95,7 +95,7 @@ def run_case(name, cam_side):
     ws = Workspace(cfg)
     markers, poses = ws.process(img)
     print(f"\n[{name}] field: {ws.field_status}, detected ids: {sorted(markers)}")
-    ok = ws.field_status == "live"
+    ok = ws.field_status in ("live", "locked")
     found = {p.marker_id: p for p in poses}
     for marker_id, x, y, yaw in TRUTH:
         p = found.get(marker_id)

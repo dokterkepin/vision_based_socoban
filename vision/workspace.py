@@ -78,6 +78,9 @@ class MarkerDetector:
         return result
 
 
+LOCK_FRAMES = 10   # consecutive frames with all 4 field tags before the field pose is frozen
+
+
 class Workspace:
     def __init__(self, cfg):
         self.cfg = cfg
@@ -104,7 +107,10 @@ class Workspace:
         self.cam_center = None   # camera center in world coordinates
         self.up_sign = 1.0       # +1 if the camera is on the +z side of the table
         self.field_pixels = {}   # last seen raw pixel centers of the field tags
-        self.field_status = "none"   # "live", "held" (last good pose reused), "none"
+        self.field_status = "none"   # "live", "held" (last good pose reused), "locked", "none"
+        self.lock_field = True       # after LOCK_FRAMES clean detections, freeze the field pose (the camera and field do not move)
+        self.locked = False
+        self._lock_buf = []
 
     # ---------- geometry ----------
     def undistort(self, pts):
@@ -113,14 +119,23 @@ class Workspace:
 
     def update_field(self, markers):
         """Estimate the camera pose from the 4 field tags. Keeps the last pose if a tag is hidden."""
+        if self.locked:
+            self.field_status = "locked"
+            return
         visible = [i for i in self.corner_ids if i in markers]
         for i in visible:
             self.field_pixels[i] = markers[i].mean(axis=0)
         if len(visible) < 4:
+            self._lock_buf = []
             self.field_status = "held" if self.R is not None else "none"
             return
+        self._lock_buf.append(np.array([markers[i].mean(axis=0) for i in self.corner_ids]))
+        lock_now = self.lock_field and len(self._lock_buf) >= LOCK_FRAMES
+        if lock_now:
+            centers = np.mean(self._lock_buf, axis=0)      # average out the pixel noise before freezing
+            self._lock_buf = []
 
-        img = self.undistort(np.array([markers[i].mean(axis=0) for i in self.corner_ids]))
+        img = self.undistort(centers if lock_now else self._lock_buf[-1])
         obj = np.array([[*self.field_world[i], 0.0] for i in self.corner_ids], dtype=np.float64)
         ok, rvec, tvec = cv2.solvePnP(obj, img, self.K, None, flags=cv2.SOLVEPNP_IPPE)
         if not ok:
@@ -130,7 +145,14 @@ class Workspace:
         self.R = R
         self.cam_center = (-R.T @ tvec).reshape(3)
         self.up_sign = 1.0 if self.cam_center[2] > 0 else -1.0
-        self.field_status = "live"
+        self.field_status = "locked" if lock_now else "live"
+        self.locked = lock_now
+
+    def unlock_field(self):
+        """Forget the frozen field pose and measure it again (press r in track.py)."""
+        self.locked = False
+        self._lock_buf = []
+        self.field_status = "held" if self.R is not None else "none"
 
     def pixel_to_field(self, uv_undistorted, height_mm=0.0):
         """Intersect the camera ray through an undistorted pixel with the plane at height_mm."""

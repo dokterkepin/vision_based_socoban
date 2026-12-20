@@ -110,7 +110,7 @@ def draw_camera(frame, ws, markers, poses, fps, detect_ms, ui=1.0):
         cv2.putText(frame, label, (center[0] + 30, center[1]), cv2.FONT_HERSHEY_SIMPLEX, 0.8 * ui, (0, 0, max(1, int(0 * ui))), 5)
         cv2.putText(frame, label, (center[0] + 30, center[1]), cv2.FONT_HERSHEY_SIMPLEX, 0.8 * ui, color, max(1, int(2 * ui)))
 
-    status_color = {"live": (0, 200, 0), "held": (0, 200, 255), "none": (0, 0, 255)}[ws.field_status]
+    status_color = {"live": (0, 200, 0), "locked": (0, 200, 0), "held": (0, 200, 255), "none": (0, 0, 255)}[ws.field_status]
     status = f"field: {ws.field_status}   objects: {len(poses)}   {fps:.1f} fps   detect {detect_ms:.0f} ms"
     seen = sorted(markers)
     missing = [i for i in ws.corner_ids if i not in markers]
@@ -318,6 +318,9 @@ def main():
             state["task"] = None
         elif key == ord("g"):
             state["start_push"] = True
+        elif key == ord("r"):
+            ws.unlock_field()
+            print("field pose unlocked, measuring it again")
         elif key == ord("s"):
             stamp = time.strftime("%Y%m%d_%H%M%S")
             cv2.imwrite(str(out_dir / f"camera_{stamp}.png"), frame)
@@ -408,7 +411,7 @@ def main():
             return finish("goal NOT reached: timed out")
         return cmd
 
-    print("q = quit, s = save screenshots" + (", click on the map = drive there" + (", g = push the cube to the target" if args.push else "") + ", space = cancel" if robot else ""))
+    print("q = quit, r = re-measure the field, s = save screenshots" + (", click on the map = drive there" + (", g = push the cube to the target" if args.push else "") + ", space = cancel" if robot else ""))
     try:
         cal = None
         if robot:
