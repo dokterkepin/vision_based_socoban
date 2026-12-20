@@ -222,11 +222,32 @@ def main():
     cv2.namedWindow("map")
     cv2.setMouseCallback("map", on_mouse)
 
+    def read_frame():
+        """cap.read() that survives a USB glitch: stop the robot, reopen the camera, give up after 10 s."""
+        nonlocal cap
+        ok, frame = cap.read()
+        if ok:
+            return frame
+        if robot:
+            robot.stop()
+        print("camera lost - robot stopped, trying to reconnect ...")
+        cap.release()
+        for _ in range(10):
+            time.sleep(1.0)
+            try:
+                cap = open_camera(cam)
+                ok, frame = cap.read()
+                if ok:
+                    print("camera reconnected")
+                    return frame
+                cap.release()
+            except RuntimeError:
+                pass
+        raise RuntimeError("camera read failed and did not come back in 10 s (check the USB cable/port)")
+
     def frame_step():
         """Grab + detect + draw one frame. Returns the robot pose (or None) for this frame."""
-        ok, frame = cap.read()
-        if not ok:
-            raise RuntimeError("camera read failed")
+        frame = read_frame()
         t_detect = time.monotonic()
         markers, poses = ws.process(frame)
         detect_ms = (time.monotonic() - t_detect) * 1000
