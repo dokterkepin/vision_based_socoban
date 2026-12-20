@@ -12,6 +12,7 @@ import argparse
 import csv
 import json
 import math
+import subprocess
 import time
 from pathlib import Path
 
@@ -48,7 +49,37 @@ def open_camera(cam):
     cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
     if not cap.isOpened():
         raise RuntimeError(f"could not open camera {src}")
+    tune_camera(cap, cam, src)
     return cap
+
+
+def v4l2_set(dev, controls):
+    """Set UVC controls with v4l2-ctl. Failures only warn (the camera still works untuned)."""
+    arg = ",".join(f"{k}={v}" for k, v in controls.items())
+    try:
+        r = subprocess.run(["v4l2-ctl", "-d", dev, "--set-ctrl", arg], capture_output=True, text=True, timeout=5)
+        if r.returncode != 0:
+            print(f"warning: v4l2-ctl {arg}: {r.stderr.strip()}")
+    except (OSError, subprocess.TimeoutExpired) as e:
+        print(f"warning: could not run v4l2-ctl ({e}); camera left on its automatic settings")
+
+
+def tune_camera(cap, cam, src):
+    """Remove the camera's own automatic behaviours that make tag detection flicker.
+
+    - v4l2_controls from config.json (e.g. 50 Hz mains filter, fixed frame rate)
+    - autofocus runs for a moment, then is locked, so the image does not refocus mid-run
+    """
+    dev = src if src.startswith("/dev/") else f"/dev/video{src}"
+    controls = cam.get("v4l2_controls")
+    if controls:
+        v4l2_set(dev, controls)
+    if cam.get("lock_focus", True):
+        v4l2_set(dev, {"focus_automatic_continuous": 1})
+        end = time.monotonic() + 3.0
+        while time.monotonic() < end:          # let autofocus settle on the table
+            cap.read()
+        v4l2_set(dev, {"focus_automatic_continuous": 0})
 
 
 def draw_camera(frame, ws, markers, poses, fps, detect_ms):
@@ -218,8 +249,8 @@ def main():
             cv2.imwrite(str(out_dir / f"camera_{stamp}.png"), frame)
             cv2.imwrite(str(out_dir / f"map_{stamp}.png"), map_img)
             print(f"saved screenshots {stamp}")
-        if ws.field_status != "live":
-            return None                       # field pose not trustworthy this frame
+        if ws.field_status == "none":
+            return None                       # no field pose has ever been found; "held" (last good pose) is fine, the field does not move
         for p in poses:
             if p.marker_id == ROBOT_ID:
                 return p
@@ -246,7 +277,7 @@ def main():
     def settled_pose(seconds=0.8):
         seen = pump(seconds, "S")
         if len(seen) < 5:
-            raise RuntimeError("robot tag not tracked (need field 'live' and tag 4 visible)")
+            raise RuntimeError("robot tag not tracked (need the field pose and tag 4 visible)")
         tail = seen[-5:]
         return (float(np.mean([p.x_mm for p in tail])), float(np.mean([p.y_mm for p in tail])),
                 circ_mean_deg([p.yaw_deg for p in tail]))
@@ -301,7 +332,7 @@ def main():
                 cal = json.loads(cal_file.read_text())
                 print("using saved calibration", cal)
             else:
-                print("waiting for field 'live' and robot tag 4 ...")
+                print("waiting for the field pose and robot tag 4 ...")
                 while not state["quit"]:
                     if frame_step() is not None:
                         break

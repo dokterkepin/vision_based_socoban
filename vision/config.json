@@ -6,7 +6,9 @@
     "width": 1920,
     "height": 1080,
     "fps": 30,
-    "calibration": "calibration/c920_charuco_calibration.npz"
+    "calibration": "calibration/c920_charuco_calibration.npz",
+    "v4l2_controls": {"power_line_frequency": 1, "exposure_dynamic_framerate": 0},
+    "lock_focus": true
   },
 
   "field": {

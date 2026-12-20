@@ -4,3 +4,13 @@
 .vscode/launch.json
 .vscode/ipch
 .vscode/*
+
+# Python
+__pycache__/
+*.pyc
+
+# run outputs (per machine / per robot)
+vision/output/*.csv
+vision/output/drive_cal.json
+vision/output/camera_*.png
+vision/output/map_*.png
