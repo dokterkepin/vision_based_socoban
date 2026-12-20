@@ -23,11 +23,15 @@ from robot import Robot
 from workspace import VISION_DIR, Workspace, load_config
 
 MAP_PX_PER_MM = 1.0   # changed at runtime to fit the window
-MAP_MARGIN_PX = 40
+MAP_MARGIN_PX = 28
 ROBOT_ID = 4
 
 # drive controller
-ARRIVE_MM = 25.0          # stop when the robot centre is this close to the goal
+ARRIVE_MM = 30.0          # goal reached when the robot centre is this close
+NEAR_MM = 70.0            # inside this radius: accept the closest approach (see drive_step)
+NEAR_CONE_DEG = 45.0      # near the goal, drive forward unless the heading error is above this
+STALL_S = 2.5             # near the goal and no closer for this long -> accept
+GOAL_TIMEOUT_S = 45.0     # give up on a goal after this long
 TURN_ONLY_DEG = 25.0      # heading error above this: turn in place, below: drive forward
 PULSE_DEG = 60.0          # error below this: turn in short pulses (camera latency -> no overshoot)
 EDGE_MARGIN_MM = 20.0     # refuse goals / stop if the robot is outside the field by this much
@@ -81,16 +85,16 @@ def tune_camera(cap, cam, src):
         v4l2_set(dev, {"focus_automatic_continuous": 0})
 
 
-def draw_camera(frame, ws, markers, poses, fps, detect_ms):
+def draw_camera(frame, ws, markers, poses, fps, detect_ms, ui=1.0):
     # field outline through the four field tag centers
     if len(ws.field_pixels) == 4:
         pts = np.array([ws.field_pixels[i] for i in ws.corner_ids], dtype=np.int32)
-        cv2.polylines(frame, [pts], True, (0, 255, 255), 2)
+        cv2.polylines(frame, [pts], True, (0, 255, 255), max(1, int(2 * ui)))
     for i in ws.corner_ids:
         if i in markers:
             c = markers[i].astype(np.int32)
-            cv2.polylines(frame, [c], True, (0, 255, 255), 2)
-            cv2.putText(frame, f"F{i}", tuple(c[0] + [0, -8]), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 255), 2)
+            cv2.polylines(frame, [c], True, (0, 255, 255), max(1, int(2 * ui)))
+            cv2.putText(frame, f"F{i}", tuple(c[0] + [0, -8]), cv2.FONT_HERSHEY_SIMPLEX, 0.8 * ui, (0, 255, max(1, int(255 * ui))), 2)
 
     # tags seen but not placed on the map (no field pose yet, or unknown id): outline them anyway
     placed = {p.marker_id for p in poses}
@@ -98,30 +102,30 @@ def draw_camera(frame, ws, markers, poses, fps, detect_ms):
         if i in ws.corner_ids or i in placed:
             continue
         c = corners.astype(np.int32)
-        cv2.polylines(frame, [c], True, (0, 255, 0), 3)
-        cv2.putText(frame, f"ID {i}", tuple(c[0] + [0, -10]), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 0), 5)
-        cv2.putText(frame, f"ID {i}", tuple(c[0] + [0, -10]), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 255, 0), 2)
+        cv2.polylines(frame, [c], True, (0, 255, 0), max(1, int(3 * ui)))
+        cv2.putText(frame, f"ID {i}", tuple(c[0] + [0, -10]), cv2.FONT_HERSHEY_SIMPLEX, 0.9 * ui, (0, 0, max(1, int(0 * ui))), 5)
+        cv2.putText(frame, f"ID {i}", tuple(c[0] + [0, -10]), cv2.FONT_HERSHEY_SIMPLEX, 0.9 * ui, (0, 255, max(1, int(0 * ui))), 2)
 
     for p in poses:
         c = markers[p.marker_id].astype(np.int32)
         color = tuple(int(v) for v in p.color)
-        cv2.polylines(frame, [c], True, color, 3)
+        cv2.polylines(frame, [c], True, color, max(1, int(3 * ui)))
         top_mid = ((c[0] + c[1]) / 2).astype(int)
         center = np.array(p.pixel).astype(int)
-        cv2.arrowedLine(frame, tuple(center), tuple(center + 2 * (top_mid - center)), color, 3, tipLength=0.3)
+        cv2.arrowedLine(frame, tuple(center), tuple(center + 2 * (top_mid - center)), color, max(1, int(3 * ui)), tipLength=0.3)
         label = f"{p.name} #{p.marker_id}  ({p.x_mm:.0f}, {p.y_mm:.0f}) mm  {p.yaw_deg:.0f} deg"
-        cv2.putText(frame, label, (center[0] + 30, center[1]), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 0), 5)
-        cv2.putText(frame, label, (center[0] + 30, center[1]), cv2.FONT_HERSHEY_SIMPLEX, 0.8, color, 2)
+        cv2.putText(frame, label, (center[0] + 30, center[1]), cv2.FONT_HERSHEY_SIMPLEX, 0.8 * ui, (0, 0, max(1, int(0 * ui))), 5)
+        cv2.putText(frame, label, (center[0] + 30, center[1]), cv2.FONT_HERSHEY_SIMPLEX, 0.8 * ui, color, max(1, int(2 * ui)))
 
     status_color = {"live": (0, 200, 0), "held": (0, 200, 255), "none": (0, 0, 255)}[ws.field_status]
     status = f"field: {ws.field_status}   objects: {len(poses)}   {fps:.1f} fps   detect {detect_ms:.0f} ms"
     seen = sorted(markers)
     missing = [i for i in ws.corner_ids if i not in markers]
     info = f"tags seen: {seen}" + (f"   field tags missing: {missing}" if missing else "")
-    cv2.putText(frame, info, (20, 80), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 0), 5)
-    cv2.putText(frame, info, (20, 80), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2)
-    cv2.putText(frame, status, (20, 40), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 0, 0), 6)
-    cv2.putText(frame, status, (20, 40), cv2.FONT_HERSHEY_SIMPLEX, 1.0, status_color, 2)
+    cv2.putText(frame, info, (int(20 * ui), int(80 * ui)), cv2.FONT_HERSHEY_SIMPLEX, 0.8 * ui, (0, 0, max(1, int(0 * ui))), 5)
+    cv2.putText(frame, info, (int(20 * ui), int(80 * ui)), cv2.FONT_HERSHEY_SIMPLEX, 0.8 * ui, (255, 255, max(1, int(255 * ui))), 2)
+    cv2.putText(frame, status, (int(20 * ui), int(40 * ui)), cv2.FONT_HERSHEY_SIMPLEX, 1.0 * ui, (0, 0, max(1, int(0 * ui))), 6)
+    cv2.putText(frame, status, (int(20 * ui), int(40 * ui)), cv2.FONT_HERSHEY_SIMPLEX, 1.0 * ui, status_color, max(1, int(2 * ui)))
 
 
 def draw_map(ws, poses, map_width_px=900, goal=None):
@@ -171,8 +175,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config", default=None)
     ap.add_argument("--source", default=None, help="override camera source")
-    ap.add_argument("--display-scale", type=float, default=0.35, help="camera window size as a fraction of the 1920x1080 frame")
-    ap.add_argument("--map-width", type=int, default=520, help="map window width in pixels")
+    ap.add_argument("--display-scale", type=float, default=0.25, help="camera window size as a fraction of the 1920x1080 frame")
+    ap.add_argument("--map-width", type=int, default=360, help="map window width in pixels")
     ap.add_argument("--log", default=None, help="CSV file name written to vision/output/")
     ap.add_argument("--drive", action="store_true", help="click a goal on the map, robot drives there")
     ap.add_argument("--port", default="/dev/ttyUSB0")
@@ -209,7 +213,8 @@ def main():
         x = (px - MAP_MARGIN_PX) / map_scale
         y = (py - MAP_MARGIN_PX) / map_scale
         if EDGE_MARGIN_MM <= x <= ws.width_mm - EDGE_MARGIN_MM and EDGE_MARGIN_MM <= y <= ws.height_mm - EDGE_MARGIN_MM:
-            state["goal"] = (x, y)
+            now = time.monotonic()
+            state.update(goal=(x, y), goal_t=now, best=float("inf"), best_t=now)
             print(f"goal set: ({x:.0f}, {y:.0f}) mm")
         else:
             print("goal is outside the field, ignored")
@@ -234,7 +239,7 @@ def main():
                 log_writer.writerow([f"{now - t0:.3f}", p.marker_id, p.name, f"{p.x_mm:.1f}",
                                      f"{p.y_mm:.1f}", f"{p.yaw_deg:.1f}", ws.field_status])
 
-        draw_camera(frame, ws, markers, poses, state["fps"], detect_ms)
+        draw_camera(frame, ws, markers, poses, state["fps"], detect_ms, max(1.0, 0.5 / args.display_scale))
         cv2.imshow("camera", cv2.resize(frame, None, fx=args.display_scale, fy=args.display_scale))
         map_img = draw_map(ws, poses, args.map_width, state["goal"])
         cv2.imshow("map", map_img)
@@ -316,18 +321,37 @@ def main():
         (out_dir / "drive_cal.json").write_text(json.dumps(cal))
         return cal
 
+    def finish(msg):
+        print(msg)
+        state["goal"] = None
+        return "S"
+
     def drive_step(p, cal, tick):
-        """One control decision from the current robot pose."""
-        if p is None or not inside(p):
+        """One control decision from the current robot pose. Every goal ends: reached, accepted, cancelled or timed out."""
+        now = time.monotonic()
+        if now - state["goal_t"] > GOAL_TIMEOUT_S:
+            return finish(f"goal NOT reached: timed out after {GOAL_TIMEOUT_S:.0f} s")
+        if p is None:
             return "S"
+        if not inside(p):
+            return finish("robot left the field: goal cancelled, robot stopped")
         gx, gy = state["goal"]
-        if math.hypot(gx - p.x_mm, gy - p.y_mm) < ARRIVE_MM:
-            print("goal reached")
-            state["goal"] = None
-            return "S"
+        dist = math.hypot(gx - p.x_mm, gy - p.y_mm)
+        if dist < ARRIVE_MM:
+            return finish(f"goal reached ({dist:.0f} mm)")
+        cone = TURN_ONLY_DEG
+        if dist < NEAR_MM:
+            # bearing is noisy this close, so do not chase the last centimetres: accept the closest approach
+            if dist < state["best"] - 4:
+                state["best"], state["best_t"] = dist, now
+            elif dist > state["best"] + 12:
+                return finish(f"goal reached: closest approach {state['best']:.0f} mm")
+            elif now - state["best_t"] > STALL_S:
+                return finish(f"goal reached: no closer than {state['best']:.0f} mm")
+            cone = NEAR_CONE_DEG
         desired = math.degrees(math.atan2(gy - p.y_mm, gx - p.x_mm))
         err = wrap_deg(desired - (p.yaw_deg + cal["yaw_offset_deg"]))
-        if abs(err) <= TURN_ONLY_DEG:
+        if abs(err) <= cone:
             return "F"
         turn = "L" if err * cal["turn_sign"] > 0 else "R"
         if abs(err) > PULSE_DEG:
