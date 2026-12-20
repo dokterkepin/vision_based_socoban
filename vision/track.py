@@ -182,7 +182,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config", default=None)
     ap.add_argument("--source", default=None, help="override camera source")
-    ap.add_argument("--scale", type=float, default=0.18, help="window size as a fraction of the 1920x1080 camera frame: 0.18 is small, 0.3 medium, 0.5 large (the map window follows)")
+    ap.add_argument("--scale", type=float, default=0.18, help="window size as a fraction of the 1920x1080 camera frame: 0.18 is small, 0.3 medium, 0.5 large (the map window is as wide as the camera window)")
     ap.add_argument("--map-width", type=int, default=520, help="resolution the map is drawn at, in pixels")
     ap.add_argument("--log", default=None, help="CSV file name written to vision/output/")
     ap.add_argument("--drive", action="store_true", help="click a goal on the map, robot drives there")
@@ -244,7 +244,7 @@ def main():
     cv2.namedWindow("map", flags)
     cam_show_w = int(cam["width"] * args.scale)
     cam_show_h = int(cam["height"] * args.scale)
-    map_win_w = int(cam_show_w * 0.7)                  # the map window follows the camera window size
+    map_win_w = int(cam_show_w * 1.0)                  # the map window follows the camera window size
     map_k = args.map_width / map_win_w                 # map image pixels per shown pixel
     map_h = ws.height_mm * map_scale + 2 * MAP_MARGIN_PX
     map_show_h = int(map_win_w * map_h / args.map_width)
