@@ -213,11 +213,11 @@ def main():
     robot = Robot(args.port, speed=args.speed) if args.drive else None
     state = {"goal": None, "approach": None, "task": None, "poses": {}, "start_push": False, "quit": False, "last": time.monotonic(), "fps": 0.0}
     t0 = state["last"]
+    pcfg = plan_cfg(cfg)
+    arena_m = pcfg["arena_margin_mm"]      # the robot may use this much space around the field rectangle
     global MAP_MARGIN_PX
     MAP_MARGIN_PX = int(arena_m * args.map_width / (ws.width_mm + 2 * arena_m))   # room to draw the arena around the field
     map_scale = (args.map_width - 2 * MAP_MARGIN_PX) / ws.width_mm
-    pcfg = plan_cfg(cfg)
-    arena_m = pcfg["arena_margin_mm"]      # the robot may use this much space around the field rectangle
 
     def on_mouse(event, px, py, flags, param):
         if event != cv2.EVENT_LBUTTONDOWN or robot is None:
