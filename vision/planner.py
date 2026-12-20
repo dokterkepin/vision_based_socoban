@@ -261,8 +261,8 @@ class PushTask:
         if self.finished:
             return "S"
         self.tick += 1
-        if target is not None:
-            self.target = (target.x_mm, target.y_mm)
+        if target is not None and self.target is None:
+            self.target = (target.x_mm, target.y_mm)      # the target never moves during a task: take it once, ignore later (often half-covered) detections
         if cube is not None:
             self.cube = (cube.x_mm, cube.y_mm)
             self.cube_seen = now
