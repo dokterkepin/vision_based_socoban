@@ -24,7 +24,6 @@ from workspace import VISION_DIR, Workspace, load_config
 
 MAP_PX_PER_MM = 1.0   # changed at runtime to fit the window
 MAP_MARGIN_PX = 40
-MAP_WIDTH_PX = 900
 ROBOT_ID = 4
 
 # drive controller
@@ -172,7 +171,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config", default=None)
     ap.add_argument("--source", default=None, help="override camera source")
-    ap.add_argument("--display-scale", type=float, default=0.5)
+    ap.add_argument("--display-scale", type=float, default=0.35, help="camera window size as a fraction of the 1920x1080 frame")
+    ap.add_argument("--map-width", type=int, default=520, help="map window width in pixels")
     ap.add_argument("--log", default=None, help="CSV file name written to vision/output/")
     ap.add_argument("--drive", action="store_true", help="click a goal on the map, robot drives there")
     ap.add_argument("--port", default="/dev/ttyUSB0")
@@ -201,7 +201,7 @@ def main():
     robot = Robot(args.port, speed=args.speed) if args.drive else None
     state = {"goal": None, "quit": False, "last": time.monotonic(), "fps": 0.0}
     t0 = state["last"]
-    map_scale = (MAP_WIDTH_PX - 2 * MAP_MARGIN_PX) / ws.width_mm
+    map_scale = (args.map_width - 2 * MAP_MARGIN_PX) / ws.width_mm
 
     def on_mouse(event, px, py, flags, param):
         if event != cv2.EVENT_LBUTTONDOWN or robot is None:
@@ -236,7 +236,7 @@ def main():
 
         draw_camera(frame, ws, markers, poses, state["fps"], detect_ms)
         cv2.imshow("camera", cv2.resize(frame, None, fx=args.display_scale, fy=args.display_scale))
-        map_img = draw_map(ws, poses, MAP_WIDTH_PX, state["goal"])
+        map_img = draw_map(ws, poses, args.map_width, state["goal"])
         cv2.imshow("map", map_img)
 
         key = cv2.waitKey(1) & 0xFF
