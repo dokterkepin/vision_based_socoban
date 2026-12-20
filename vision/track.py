@@ -3,9 +3,10 @@
   python3 vision/track.py                 # camera from config.json
   python3 vision/track.py --log run1.csv  # also log poses to vision/output/run1.csv
   python3 vision/track.py --drive         # click a point on the map: the robot drives there
+  python3 vision/track.py --push          # press g: the robot pushes the cube (tag 6) to the target (tag 7)
 
 Windows: "camera" (detections drawn on the image) and "map" (top-down workspace).
-Keys: q quit (stops the robot), s save screenshots, space = stop and clear the goal.
+Keys: q quit (stops the robot), s save screenshots, g start the push task, space = stop and cancel.
 """
 
 import argparse
@@ -13,12 +14,15 @@ import csv
 import json
 import math
 import subprocess
+import textwrap
 import time
 from pathlib import Path
 
 import cv2
 import numpy as np
 
+from controller import Approach, wrap_deg
+from planner import PushTask, plan_cfg
 from robot import Robot
 from workspace import VISION_DIR, Workspace, load_config
 
@@ -26,19 +30,7 @@ MAP_PX_PER_MM = 1.0   # changed at runtime to fit the window
 MAP_MARGIN_PX = 28
 ROBOT_ID = 4
 
-# drive controller
-ARRIVE_MM = 30.0          # goal reached when the robot centre is this close
-NEAR_MM = 70.0            # inside this radius: accept the closest approach (see drive_step)
-NEAR_CONE_DEG = 45.0      # near the goal, drive forward unless the heading error is above this
-STALL_S = 2.5             # near the goal and no closer for this long -> accept
-GOAL_TIMEOUT_S = 45.0     # give up on a goal after this long
-TURN_ONLY_DEG = 25.0      # heading error above this: turn in place, below: drive forward
-PULSE_DEG = 60.0          # error below this: turn in short pulses (camera latency -> no overshoot)
 EDGE_MARGIN_MM = 20.0     # refuse goals / stop if the robot is outside the field by this much
-
-
-def wrap_deg(a):
-    return (a + 180.0) % 360.0 - 180.0
 
 
 def open_camera(cam):
@@ -128,7 +120,7 @@ def draw_camera(frame, ws, markers, poses, fps, detect_ms, ui=1.0):
     cv2.putText(frame, status, (int(20 * ui), int(40 * ui)), cv2.FONT_HERSHEY_SIMPLEX, 1.0 * ui, status_color, max(1, int(2 * ui)))
 
 
-def draw_map(ws, poses, map_width_px=900, goal=None):
+def draw_map(ws, poses, map_width_px=900, goal=None, task=None):
     scale = (map_width_px - 2 * MAP_MARGIN_PX) / ws.width_mm
     h_px = int(ws.height_mm * scale + 2 * MAP_MARGIN_PX)
     img = np.full((h_px, map_width_px, 3), 255, np.uint8)
@@ -163,6 +155,20 @@ def draw_map(ws, poses, map_width_px=900, goal=None):
         for p in poses:
             if p.marker_id == 4:
                 cv2.line(img, to_px(p.x_mm, p.y_mm), g, (0, 0, 255), 1)
+    if task is not None:
+        if task.target is not None:
+            cv2.circle(img, to_px(*task.target), max(3, int(task.pc["target_tol_mm"] * scale)), (200, 0, 200), 1)
+        if task.route and not task.finished:
+            pts = np.array([to_px(x, y) for x, y in task.route], dtype=np.int32)
+            cv2.polylines(img, [pts], False, (255, 120, 0), 2)
+            cv2.drawMarker(img, to_px(*task.route[-1]), (255, 120, 0), cv2.MARKER_DIAMOND, 12, 2)
+        if task.cube is not None and task.goal is not None and not task.finished:
+            cv2.line(img, to_px(*task.cube), to_px(*task.goal), (0, 0, 255), 1, cv2.LINE_AA)
+            cv2.drawMarker(img, to_px(*task.goal), (0, 0, 255), cv2.MARKER_CROSS, 14, 2)
+        color = (0, 140, 0) if task.result == "success" else (0, 0, 255) if task.result == "failed" else (0, 0, 0)
+        lines = textwrap.wrap(task.status(), max(20, int(map_width_px / 8)))
+        for k, line in enumerate(lines):
+            cv2.putText(img, line, (8, h_px - 8 - 16 * (len(lines) - 1 - k)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1)
     return img
 
 
@@ -181,10 +187,12 @@ def main():
     ap.add_argument("--map-win-width", type=int, default=240, help="initial map window width on screen (drag the corner to resize)")
     ap.add_argument("--log", default=None, help="CSV file name written to vision/output/")
     ap.add_argument("--drive", action="store_true", help="click a goal on the map, robot drives there")
+    ap.add_argument("--push", action="store_true", help="drive mode plus the push task (key g); implies --drive")
     ap.add_argument("--port", default="/dev/ttyUSB0")
     ap.add_argument("--speed", type=int, default=120, help="robot PWM 80..255")
     ap.add_argument("--skip-cal", action="store_true", help="reuse output/drive_cal.json instead of the yaw test")
     args = ap.parse_args()
+    args.drive = args.drive or args.push
 
     cfg = load_config(args.config)
     if args.source:
@@ -205,9 +213,10 @@ def main():
         log_writer.writerow(["t_s", "id", "name", "x_mm", "y_mm", "yaw_deg", "field_status"])
 
     robot = Robot(args.port, speed=args.speed) if args.drive else None
-    state = {"goal": None, "quit": False, "last": time.monotonic(), "fps": 0.0}
+    state = {"goal": None, "approach": None, "task": None, "poses": {}, "start_push": False, "quit": False, "last": time.monotonic(), "fps": 0.0}
     t0 = state["last"]
     map_scale = (args.map_width - 2 * MAP_MARGIN_PX) / ws.width_mm
+    pcfg = plan_cfg(cfg)
 
     def on_mouse(event, px, py, flags, param):
         if event != cv2.EVENT_LBUTTONDOWN or robot is None:
@@ -215,8 +224,11 @@ def main():
         x = (px - MAP_MARGIN_PX) / map_scale
         y = (py - MAP_MARGIN_PX) / map_scale
         if EDGE_MARGIN_MM <= x <= ws.width_mm - EDGE_MARGIN_MM and EDGE_MARGIN_MM <= y <= ws.height_mm - EDGE_MARGIN_MM:
-            now = time.monotonic()
-            state.update(goal=(x, y), goal_t=now, best=float("inf"), best_t=now)
+            if state["task"] is not None and not state["task"].finished:
+                print("push task running: press space to cancel it first")
+                return
+            state["goal"] = (x, y)
+            state["approach"] = Approach(x, y, time.monotonic())
             print(f"goal set: ({x:.0f}, {y:.0f}) mm")
         else:
             print("goal is outside the field, ignored")
@@ -269,9 +281,10 @@ def main():
                 log_writer.writerow([f"{now - t0:.3f}", p.marker_id, p.name, f"{p.x_mm:.1f}",
                                      f"{p.y_mm:.1f}", f"{p.yaw_deg:.1f}", ws.field_status])
 
+        state["poses"] = {p.marker_id: p for p in poses} if ws.field_status != "none" else {}
         draw_camera(frame, ws, markers, poses, state["fps"], detect_ms, max(1.0, 0.5 / args.display_scale))
         cv2.imshow("camera", cv2.resize(frame, None, fx=args.display_scale, fy=args.display_scale))
-        map_img = draw_map(ws, poses, args.map_width, state["goal"])
+        map_img = draw_map(ws, poses, args.map_width, state["goal"], state["task"])
         cv2.imshow("map", map_img)
 
         key = cv2.waitKey(1) & 0xFF
@@ -279,6 +292,9 @@ def main():
             state["quit"] = True
         elif key == ord(" "):
             state["goal"] = None
+            state["task"] = None
+        elif key == ord("g"):
+            state["start_push"] = True
         elif key == ord("s"):
             stamp = time.strftime("%Y%m%d_%H%M%S")
             cv2.imwrite(str(out_dir / f"camera_{stamp}.png"), frame)
@@ -357,38 +373,18 @@ def main():
         return "S"
 
     def drive_step(p, cal, tick):
-        """One control decision from the current robot pose. Every goal ends: reached, accepted, cancelled or timed out."""
-        now = time.monotonic()
-        if now - state["goal_t"] > GOAL_TIMEOUT_S:
-            return finish(f"goal NOT reached: timed out after {GOAL_TIMEOUT_S:.0f} s")
-        if p is None:
-            return "S"
-        if not inside(p):
+        """Click-to-drive: every goal ends (reached, accepted at closest approach, cancelled, timed out)."""
+        if p is not None and not inside(p):
             return finish("robot left the field: goal cancelled, robot stopped")
-        gx, gy = state["goal"]
-        dist = math.hypot(gx - p.x_mm, gy - p.y_mm)
-        if dist < ARRIVE_MM:
-            return finish(f"goal reached ({dist:.0f} mm)")
-        cone = TURN_ONLY_DEG
-        if dist < NEAR_MM:
-            # bearing is noisy this close, so do not chase the last centimetres: accept the closest approach
-            if dist < state["best"] - 4:
-                state["best"], state["best_t"] = dist, now
-            elif dist > state["best"] + 12:
-                return finish(f"goal reached: closest approach {state['best']:.0f} mm")
-            elif now - state["best_t"] > STALL_S:
-                return finish(f"goal reached: no closer than {state['best']:.0f} mm")
-            cone = NEAR_CONE_DEG
-        desired = math.degrees(math.atan2(gy - p.y_mm, gx - p.x_mm))
-        err = wrap_deg(desired - (p.yaw_deg + cal["yaw_offset_deg"]))
-        if abs(err) <= cone:
-            return "F"
-        turn = "L" if err * cal["turn_sign"] > 0 else "R"
-        if abs(err) > PULSE_DEG:
-            return turn
-        return turn if tick % 3 == 0 else "S"     # pulse: 1 frame on, 2 off
+        ap_ = state["approach"]
+        cmd, outcome = ap_.step(p, cal, tick, time.monotonic())
+        if outcome == "reached":
+            return finish(f"goal reached ({ap_.dist:.0f} mm)")
+        if outcome == "timeout":
+            return finish("goal NOT reached: timed out")
+        return cmd
 
-    print("q = quit, s = save screenshots" + (", click on the map = drive there, space = cancel" if robot else ""))
+    print("q = quit, s = save screenshots" + (", click on the map = drive there" + (", g = push the cube to the target" if args.push else "") + ", space = cancel" if robot else ""))
     try:
         cal = None
         if robot:
@@ -406,8 +402,31 @@ def main():
         tick = 0
         while not state["quit"]:
             p = frame_step()
-            if robot:
-                tick += 1
+            if not robot:
+                continue
+            tick += 1
+            now = time.monotonic()
+            if state["start_push"]:
+                state["start_push"] = False
+                if args.push:
+                    state["goal"] = None
+                    state["task"] = PushTask(ws.width_mm, ws.height_mm, pcfg, cal, now)
+                    print("push task started")
+            task = state["task"]
+            if task is not None:
+                by = state["poses"]
+                robot.send(task.update(now, by.get(ROBOT_ID), by.get(6), by.get(7), by.get(5)))
+                if task.finished and not getattr(task, "logged", False):
+                    task.logged = True
+                    log_path = out_dir / "push_log.csv"
+                    new = not log_path.exists()
+                    with open(log_path, "a", newline="") as f:
+                        w = csv.writer(f)
+                        if new:
+                            w.writerow(["time", "result", "duration_s", "replans", "final_error_mm", "message"])
+                        w.writerow([time.strftime("%Y-%m-%d %H:%M:%S"), task.result, f"{now - task.t0:.1f}",
+                                    task.replans, "" if task.final_error_mm is None else f"{task.final_error_mm:.0f}", task.message])
+            else:
                 robot.send(drive_step(p, cal, tick) if state["goal"] else "S")
     except RuntimeError as e:
         print("stopped:", e)

@@ -22,6 +22,15 @@
     "4": {"name": "robot",     "height_mm": 110.0, "radius_mm": 90.0, "color": [0, 200, 0]},
     "5": {"name": "pocketbot", "height_mm": 60.0,  "radius_mm": 60.0, "color": [0, 120, 255]},
     "6": {"name": "cube",      "height_mm": 100.0, "radius_mm": 30.0, "color": [255, 160, 0]},
-    "7": {"name": "target",    "height_mm": 80.0,  "radius_mm": 30.0, "color": [200, 0, 200]}
+    "7": {"name": "target",    "height_mm": 2.0,   "radius_mm": 30.0, "color": [200, 0, 200]}
+  },
+
+  "_planning_comment": "Push planner (vision/planner.py). front_offset_mm = tag centre to the robot's front edge: MEASURE IT. robot_half_width_mm = half the robot's width. cube_half_mm = half the cube side. Other keys and defaults are in planner.py DEFAULTS.",
+  "planning": {
+    "robot_half_width_mm": 55.0,
+    "front_offset_mm": 85.0,
+    "clearance_mm": 25.0,
+    "cube_half_mm": 25.0,
+    "target_tol_mm": 35.0
   }
 }
