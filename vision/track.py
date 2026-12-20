@@ -175,8 +175,10 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config", default=None)
     ap.add_argument("--source", default=None, help="override camera source")
-    ap.add_argument("--display-scale", type=float, default=0.25, help="camera window size as a fraction of the 1920x1080 frame")
-    ap.add_argument("--map-width", type=int, default=360, help="map window width in pixels")
+    ap.add_argument("--display-scale", type=float, default=0.35, help="resolution the camera view is drawn at, as a fraction of the 1920x1080 frame (window size is separate)")
+    ap.add_argument("--map-width", type=int, default=520, help="resolution the map is drawn at, in pixels (window size is separate)")
+    ap.add_argument("--win-width", type=int, default=340, help="initial camera window width on screen (drag the corner to resize)")
+    ap.add_argument("--map-win-width", type=int, default=240, help="initial map window width on screen (drag the corner to resize)")
     ap.add_argument("--log", default=None, help="CSV file name written to vision/output/")
     ap.add_argument("--drive", action="store_true", help="click a goal on the map, robot drives there")
     ap.add_argument("--port", default="/dev/ttyUSB0")
@@ -219,7 +221,14 @@ def main():
         else:
             print("goal is outside the field, ignored")
 
-    cv2.namedWindow("map")
+    # resizable windows: start small, drag the corner to change. Mouse clicks are reported in image
+    # coordinates by OpenCV, so click-to-drive stays correct at any window size.
+    flags = cv2.WINDOW_NORMAL | cv2.WINDOW_KEEPRATIO
+    cv2.namedWindow("camera", flags)
+    cv2.resizeWindow("camera", args.win_width, int(args.win_width * cam["height"] / cam["width"]))
+    cv2.namedWindow("map", flags)
+    map_h = ws.height_mm * map_scale + 2 * MAP_MARGIN_PX
+    cv2.resizeWindow("map", args.map_win_width, int(args.map_win_width * map_h / args.map_width))
     cv2.setMouseCallback("map", on_mouse)
 
     def read_frame():
