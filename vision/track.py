@@ -242,6 +242,9 @@ def main():
     cv2.namedWindow("map", flags)
     map_h = ws.height_mm * map_scale + 2 * MAP_MARGIN_PX
     cv2.resizeWindow("map", args.map_win_width, int(args.map_win_width * map_h / args.map_width))
+    # Start the windows apart, with a gap; the window manager lets you drag them afterwards.
+    cv2.moveWindow("camera", 40, 80)
+    cv2.moveWindow("map", 40 + args.win_width * 2 + 120, 80)
     cv2.setMouseCallback("map", on_mouse)
 
     def read_frame():
