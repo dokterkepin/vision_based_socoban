@@ -31,7 +31,7 @@ DEFAULTS = {
     "align_tol_deg": 10.0,
     "preapproach_mm": 90.0,        # first stop this far behind the push position, so sideways error is corrected before contact
     "lateral_tol_mm": 45.0,        # max sideways offset of the robot from the push line
-    "max_replans": 6,
+    "max_replans": 8,
     "task_timeout_s": 180.0,
     "lost_cube_s": 5.0,
 }
@@ -287,6 +287,10 @@ class PushTask:
         if robot is None:
             return "S"
 
+        if now - getattr(self, "_dbg", 0.0) > 1.0:
+            self._dbg = now
+            wp = f" -> wp ({self.route[self.wp][0]:.0f},{self.route[self.wp][1]:.0f})" if self.state == "APPROACH" and self.wp < len(self.route) else ""
+            print(f"  [{self.state}] robot ({robot.x_mm:.0f},{robot.y_mm:.0f}) {robot.yaw_deg:.0f}deg cube ({self.cube[0]:.0f},{self.cube[1]:.0f}){wp}")
         for _ in range(3):                    # PLAN may chain into APPROACH in the same frame
             if self.state == "PLAN":
                 try:
@@ -306,7 +310,9 @@ class PushTask:
                 break
 
         if self.state == "APPROACH":
-            if math.hypot(self.cube[0] - self.planned_cube[0], self.cube[1] - self.planned_cube[1]) > 25.0:
+            moved = math.hypot(self.cube[0] - self.planned_cube[0], self.cube[1] - self.planned_cube[1])
+            near = math.hypot(robot.x_mm - self.cube[0], robot.y_mm - self.cube[1]) < 200.0
+            if moved > 60.0 and not near:        # near the cube the robot itself may have nudged it: ALIGN uses the live cube pose
                 return self._replan("cube moved", now)
             if self.wp >= len(self.route):
                 self._set("ALIGN", now)
@@ -350,12 +356,10 @@ class PushTask:
             standoff = pc["front_offset_mm"] + pc["cube_half_mm"]
             if along < 0:
                 return self._replan("robot passed the cube", now)
-            if abs(lateral) > pc["lateral_tol_mm"]:
+            if abs(lateral) > 2 * pc["lateral_tol_mm"] and abs(herr) > 60.0:
                 return self._replan(f"robot is {abs(lateral):.0f} mm off the push line", now)
-            if along > standoff + pc["preapproach_mm"] + 40:
+            if along > standoff + pc["preapproach_mm"] + 150:
                 return self._replan("robot is far from the cube", now)
-            if abs(herr) > 40.0:
-                return self._replan(f"heading is {abs(herr):.0f} deg off the push line", now)
             # pure pursuit: aim at the point on the push line 100 mm ahead of the robot's own position on
             # that line, so any sideways offset is steered out smoothly while driving into the cube
             s_rob = -along
