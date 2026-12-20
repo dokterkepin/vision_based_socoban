@@ -441,16 +441,6 @@ def main():
             if task is not None:
                 by = state["poses"]
                 robot.send(task.update(now, by.get(ROBOT_ID), by.get(6), by.get(7), by.get(5)))
-                if task.finished and not getattr(task, "logged", False):
-                    task.logged = True
-                    log_path = out_dir / "push_log.csv"
-                    new = not log_path.exists()
-                    with open(log_path, "a", newline="") as f:
-                        w = csv.writer(f)
-                        if new:
-                            w.writerow(["time", "result", "duration_s", "replans", "final_error_mm", "message"])
-                        w.writerow([time.strftime("%Y-%m-%d %H:%M:%S"), task.result, f"{now - task.t0:.1f}",
-                                    task.replans, "" if task.final_error_mm is None else f"{task.final_error_mm:.0f}", task.message])
             else:
                 robot.send(drive_step(state["poses"].get(ROBOT_ID), cal, tick) if state["goal"] else "S")
     except RuntimeError as e:
