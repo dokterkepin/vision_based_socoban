@@ -274,11 +274,22 @@ def main():
         return (-EDGE_MARGIN_MM <= p.x_mm <= ws.width_mm + EDGE_MARGIN_MM
                 and -EDGE_MARGIN_MM <= p.y_mm <= ws.height_mm + EDGE_MARGIN_MM)
 
-    def settled_pose(seconds=0.8):
-        seen = pump(seconds, "S")
-        if len(seen) < 5:
-            raise RuntimeError("robot tag not tracked (need the field pose and tag 4 visible)")
-        tail = seen[-5:]
+    def settled_pose(seconds=0.8, need=5, timeout=6.0):
+        """Wait `seconds` for the robot to stop moving, then average the next `need` tracked frames.
+
+        Counts frames, not time, so a slow camera (a few fps) does not make it give up early.
+        """
+        pump(seconds, "S")
+        tail = []
+        end = time.monotonic() + timeout
+        while len(tail) < need and time.monotonic() < end and not state["quit"]:
+            p = frame_step()
+            robot.send("S")
+            if p is not None:
+                tail.append(p)
+        if len(tail) < need:
+            raise RuntimeError(f"robot tag not tracked: only {len(tail)} of {need} good frames in {timeout:.0f} s "
+                               f"(field status: {ws.field_status}) - check the tag is visible and the field tags are in view")
         return (float(np.mean([p.x_mm for p in tail])), float(np.mean([p.y_mm for p in tail])),
                 circ_mean_deg([p.yaw_deg for p in tail]))
 
@@ -293,7 +304,7 @@ def main():
             raise RuntimeError(f"robot barely moved forward ({dist:.0f} mm): raise --speed or check the batteries")
         move_deg = math.degrees(math.atan2(y1 - y0, x1 - x0))
         yaw_offset = wrap_deg(move_deg - yaw0)
-        _, _, ya = settled_pose(0.2)
+        _, _, ya = settled_pose(0.0)
         pump(0.3, "L")
         _, _, yb = settled_pose(0.8)
         dyaw = wrap_deg(yb - ya)
