@@ -16,6 +16,7 @@ import math
 import subprocess
 import textwrap
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import cv2
@@ -29,6 +30,9 @@ from workspace import VISION_DIR, Workspace, load_config
 MAP_PX_PER_MM = 1.0   # changed at runtime to fit the window
 MAP_MARGIN_PX = 28
 ROBOT_ID = 4
+# How long (s) the last known pose of a hidden tag is still used. The robot moves, so it is
+# only trusted briefly; the cube, target and Pocketbot are mostly still, so they are kept longer.
+HOLD_S = {4: 1.0, 6: 60.0, 7: 3600.0, 5: 60.0}
 
 def open_camera(cam):
     src = str(cam["source"])
@@ -211,6 +215,7 @@ def main():
         log_writer.writerow(["t_s", "id", "name", "x_mm", "y_mm", "yaw_deg", "field_status"])
 
     robot = Robot(args.port, speed=args.speed) if args.drive else None
+    last_seen = {}      # marker id -> (last pose, time it was seen)
     state = {"goal": None, "approach": None, "task": None, "poses": {}, "start_push": False, "quit": False, "last": time.monotonic(), "fps": 0.0}
     t0 = state["last"]
     pcfg = plan_cfg(cfg)
@@ -285,10 +290,22 @@ def main():
                 log_writer.writerow([f"{now - t0:.3f}", p.marker_id, p.name, f"{p.x_mm:.1f}",
                                      f"{p.y_mm:.1f}", f"{p.yaw_deg:.1f}", ws.field_status])
 
-        state["poses"] = {p.marker_id: p for p in poses} if ws.field_status != "none" else {}
+        # Remember the last good pose of every object; if a tag is hidden for a moment
+        # (e.g. the robot covers the cube), keep using its last pose instead of losing it.
+        merged = {}
+        if ws.field_status != "none":
+            for p in poses:
+                last_seen[p.marker_id] = (p, now)
+            for mid, (p, t) in last_seen.items():
+                age = now - t
+                if age < 0.05:
+                    merged[mid] = p
+                elif age < HOLD_S.get(mid, 5.0):
+                    merged[mid] = replace(p, name=p.name + " (last)")
+        state["poses"] = merged
         draw_camera(frame, ws, markers, poses, state["fps"], detect_ms, max(1.0, 0.5 / args.display_scale))
         cv2.imshow("camera", cv2.resize(frame, None, fx=args.display_scale, fy=args.display_scale))
-        map_img = draw_map(ws, poses, args.map_width, state["goal"], state["task"])
+        map_img = draw_map(ws, list(merged.values()), args.map_width, state["goal"], state["task"])
         cv2.imshow("map", map_img)
 
         key = cv2.waitKey(1) & 0xFF
@@ -406,7 +423,7 @@ def main():
                     cal = calibrate()
         tick = 0
         while not state["quit"]:
-            p = frame_step()
+            frame_step()
             if not robot:
                 continue
             tick += 1
@@ -432,7 +449,7 @@ def main():
                         w.writerow([time.strftime("%Y-%m-%d %H:%M:%S"), task.result, f"{now - task.t0:.1f}",
                                     task.replans, "" if task.final_error_mm is None else f"{task.final_error_mm:.0f}", task.message])
             else:
-                robot.send(drive_step(p, cal, tick) if state["goal"] else "S")
+                robot.send(drive_step(state["poses"].get(ROBOT_ID), cal, tick) if state["goal"] else "S")
     except RuntimeError as e:
         print("stopped:", e)
     finally:
