@@ -7,11 +7,11 @@ from this folder (`vision/`).
 ## Run
     python3 track.py                         # camera + map windows only
     python3 track.py --drive                 # click on the map: the robot drives there
-    python3 track.py --push --log push1.csv  # press g: push the cube to the target
+    python3 track.py --push                  # press g: push the cube to the target
 
 Keys: `g` start the push, space cancel, `r` re-measure the field (after moving the camera
-or the field), `s` save screenshots, `q` quit (stops the robot).
-Useful options: `--speed`, `--port`, `--skip-cal`, `--scale` (window size, default 0.18; try 0.3 or 0.5).
+or the field), `q` quit (stops the robot).
+Useful options: `--speed`, `--port`, `--scale` (window size, default 0.18; try 0.3 or 0.5).
 
 ## When the camera or field moves
 No calibration file to run. The camera lens calibration (`calibration/c920_charuco_calibration.npz`)
@@ -28,7 +28,6 @@ If you move the field tags, also update `field_width_mm` / `field_height_mm` in 
     tools/              sim_push.py (offline push simulator), make_tags.py (printable
                         tags), selftest.py (offline geometry check)
     calibration/        camera calibration file and printable tag PDFs
-    output/             logs and screenshots written at run time (git-ignored)
 
 Frame: origin at tag 0, x toward tag 1, y toward tag 3, millimetres; yaw from +x toward +y.
 Firmware for the Arduino is in `../src/main.cpp` (PlatformIO).

@@ -92,7 +92,6 @@ def run_case(name, cam_side):
         tags.append((marker_id, tag_corners_3d(np.array([x, y, z]), yaw, normal)))
 
     img = render(K, R, t.reshape(3), tags, size)
-    cv2.imwrite(str(VISION_DIR / "output" / f"selftest_{name}.png"), img)
 
     ws = Workspace(cfg)
     markers, poses = ws.process(img)
@@ -120,6 +119,5 @@ def run_case(name, cam_side):
 
 
 if __name__ == "__main__":
-    (VISION_DIR / "output").mkdir(exist_ok=True)
     results = [run_case("camera_plus_z", +1.0), run_case("camera_minus_z", -1.0)]
     print("\nSELFTEST", "PASSED" if all(results) else "FAILED")

@@ -1,17 +1,14 @@
 """Live robot detection and workspace map.
 
   python3 vision/track.py                 # camera from config.json
-  python3 vision/track.py --log run1.csv  # also log poses to vision/output/run1.csv
   python3 vision/track.py --drive         # click a point on the map: the robot drives there
   python3 vision/track.py --push          # press g: the robot pushes the cube (tag 6) to the target (tag 7)
 
 Windows: "camera" (detections drawn on the image) and "map" (top-down workspace).
-Keys: q quit (stops the robot), s save screenshots, g start the push task, space = stop and cancel.
+Keys: q quit (stops the robot), g start the push task, space = stop and cancel.
 """
 
 import argparse
-import csv
-import json
 import math
 import subprocess
 import textwrap
@@ -24,7 +21,7 @@ import numpy as np
 from control.controller import Approach, wrap_deg
 from control.planner import PushTask, plan_cfg
 from control.robot import Robot
-from perception.workspace import VISION_DIR, Workspace, load_config
+from perception.workspace import Workspace, load_config
 
 MAP_PX_PER_MM = 1.0   # changed at runtime to fit the window
 MAP_MARGIN_PX = 28
@@ -184,12 +181,10 @@ def main():
     ap.add_argument("--source", default=None, help="override camera source")
     ap.add_argument("--scale", type=float, default=0.18, help="window size as a fraction of the 1920x1080 camera frame: 0.18 is small, 0.3 medium, 0.5 large (the map window is as wide as the camera window)")
     ap.add_argument("--map-width", type=int, default=520, help="resolution the map is drawn at, in pixels")
-    ap.add_argument("--log", default=None, help="CSV file name written to vision/output/")
     ap.add_argument("--drive", action="store_true", help="click a goal on the map, robot drives there")
     ap.add_argument("--push", action="store_true", help="drive mode plus the push task (key g); implies --drive")
     ap.add_argument("--port", default="/dev/ttyUSB0")
     ap.add_argument("--speed", type=int, default=120, help="robot PWM 80..255")
-    ap.add_argument("--skip-cal", action="store_true", help="reuse output/drive_cal.json instead of the yaw test")
     args = ap.parse_args()
     args.drive = args.drive or args.push
 
@@ -202,19 +197,10 @@ def main():
         raise ValueError(f"camera resolution {(cam['width'], cam['height'])} does not match calibration {ws.calib_size}")
 
     cap = open_camera(cam)
-    out_dir = VISION_DIR / "output"
-    out_dir.mkdir(exist_ok=True)
-
-    log_writer = None
-    if args.log:
-        log_file = open(out_dir / args.log, "w", newline="")
-        log_writer = csv.writer(log_file)
-        log_writer.writerow(["t_s", "id", "name", "x_mm", "y_mm", "yaw_deg", "field_status"])
 
     robot = Robot(args.port, speed=args.speed) if args.drive else None
     last_seen = {}      # marker id -> (last pose, time it was seen)
     state = {"goal": None, "approach": None, "task": None, "poses": {}, "start_push": False, "quit": False, "last": time.monotonic(), "fps": 0.0}
-    t0 = state["last"]
     pcfg = plan_cfg(cfg)
     arena_m = pcfg["arena_margin_mm"]      # the robot may use this much space around the field rectangle
     global MAP_MARGIN_PX
@@ -285,11 +271,6 @@ def main():
         state["fps"] = 0.9 * state["fps"] + 0.1 * (1.0 / max(now - state["last"], 1e-6))
         state["last"] = now
 
-        if log_writer:
-            for p in poses:
-                log_writer.writerow([f"{now - t0:.3f}", p.marker_id, p.name, f"{p.x_mm:.1f}",
-                                     f"{p.y_mm:.1f}", f"{p.yaw_deg:.1f}", ws.field_status])
-
         # Remember the last good pose of every object; if a tag is hidden for a moment
         # (e.g. the robot covers the cube), keep using its last pose instead of losing it.
         merged = {}
@@ -319,11 +300,6 @@ def main():
         elif key == ord("r"):
             ws.unlock_field()
             print("field pose unlocked, measuring it again")
-        elif key == ord("s"):
-            stamp = time.strftime("%Y%m%d_%H%M%S")
-            cv2.imwrite(str(out_dir / f"camera_{stamp}.png"), frame)
-            cv2.imwrite(str(out_dir / f"map_{stamp}.png"), map_img)
-            print(f"saved screenshots {stamp}")
         if ws.field_status == "none":
             return None                       # no field pose has ever been found; "held" (last good pose) is fine, the field does not move
         for p in poses:
@@ -389,7 +365,6 @@ def main():
         cal = {"yaw_offset_deg": yaw_offset, "turn_sign": 1 if dyaw > 0 else -1}
         print(f"forward moved {dist:.0f} mm; heading offset {yaw_offset:.1f} deg; "
               f"L changed yaw by {dyaw:.1f} deg -> turn_sign {cal['turn_sign']}")
-        (out_dir / "drive_cal.json").write_text(json.dumps(cal))
         return cal
 
     def finish(msg):
@@ -409,21 +384,16 @@ def main():
             return finish("goal NOT reached: timed out")
         return cmd
 
-    print("q = quit, r = re-measure the field, s = save screenshots" + (", click on the map = drive there" + (", g = push the cube to the target" if args.push else "") + ", space = cancel" if robot else ""))
+    print("q = quit, r = re-measure the field" + (", click on the map = drive there" + (", g = push the cube to the target" if args.push else "") + ", space = cancel" if robot else ""))
     try:
         cal = None
         if robot:
-            cal_file = out_dir / "drive_cal.json"
-            if args.skip_cal and cal_file.exists():
-                cal = json.loads(cal_file.read_text())
-                print("using saved calibration", cal)
-            else:
-                print("waiting for the field pose and robot tag 4 ...")
-                while not state["quit"]:
-                    if frame_step() is not None:
-                        break
-                if not state["quit"]:
-                    cal = calibrate()
+            print("waiting for the field pose and robot tag 4 ...")
+            while not state["quit"]:
+                if frame_step() is not None:
+                    break
+            if not state["quit"]:
+                cal = calibrate()
         tick = 0
         while not state["quit"]:
             frame_step()
@@ -450,8 +420,6 @@ def main():
             robot.close()
         cap.release()
         cv2.destroyAllWindows()
-        if log_writer:
-            log_file.close()
 
 
 if __name__ == "__main__":
