@@ -1,0 +1,111 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[margin=2cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+\usepackage{enumitem}
+\setlist{nosep,leftmargin=1.3em}
+\setlength{\parskip}{3pt}
+\setlength{\parindent}{0pt}
+
+\title{Vision-Based Sokoban: Pushing a Cube to a Target with Global Vision}
+\author{NTNU Computer Vision -- Assignment 3}
+\date{}
+
+\begin{document}
+\maketitle
+\vspace{-1.2em}
+
+\section{Task and what was built}
+A global camera (Logitech C920, 1920$\times$1080) watches a small workspace. Fiducial markers identify the robot, a cube, a target and the Pocketbot. The vision system measures their positions, plans a collision-free route and drives the robot over a USB serial link, so that the cube ends up on the target. The robot (a two-wheeled CBOT with an Arduino Uno) can only drive straight or turn in place.
+
+\textbf{Deviation from the assignment text.} The assignment describes gripping a cylinder and placing it on top of a target cylinder. Our robot has no gripper, so it \emph{pushes} a 5\,cm cube (tag 6) until it lies on a flat target tag (tag 7). The detection, mapping, planning around the Pocketbot, closed-loop execution and the final status follow the assignment; only the manipulation step differs.
+
+\section{System overview}
+\begin{center}
+\begin{tikzpicture}[node distance=7mm, every node/.style={draw, rounded corners, font=\footnotesize, inner sep=3pt, minimum height=6mm}, >=Stealth]
+\node (cam) {Camera};
+\node (det) [right=of cam] {Tag detection};
+\node (map) [right=of det] {Field + object poses};
+\node (pln) [right=of map] {Push planner};
+\node (ctl) [right=of pln] {Steering};
+\node (rob) [right=of ctl] {Robot (serial)};
+\foreach \a/\b in {cam/det,det/map,map/pln,pln/ctl,ctl/rob} \draw[->] (\a) -- (\b);
+\draw[->] (rob.south) -- ++(0,-5mm) -| node[draw=none,pos=0.25,below,font=\scriptsize]{motion seen by the camera (closed loop, about 15\,fps)} (cam.south);
+\end{tikzpicture}
+\end{center}
+The code is split into \texttt{perception/} (detection and mapping), \texttt{control/} (planner, steering, serial link), \texttt{evaluation/} (automatic data recording) and \texttt{tools/} (simulator, chart script). \texttt{track.py} runs everything; the Arduino firmware accepts the commands \texttt{F B L R S} and a speed command, with a 300\,ms dead-man stop.
+
+\section{Detection and mapping}
+\textbf{Markers.} AprilTag 36h11 tags are detected with OpenCV. Tags 0--3 mark the field corners, tag 4 the robot, 5 the Pocketbot, 6 the cube and 7 the target. The lens parameters come from a ChArUco calibration of the same camera.
+
+\textbf{Field pose.} The camera pose relative to the field is computed with \texttt{solvePnP} from the four corner tags (measured size 470$\times$480\,mm). To remove flicker, the pose is averaged over 10 consecutive frames with all four tags visible and then frozen; pressing \texttt{r} measures it again after the camera is moved. No separate calibration step is needed when the camera moves.
+
+\textbf{Object poses.} Each tag's pixel ray is intersected with a plane at that tag's height above the table (robot tag 110\,mm, cube tag 100\,mm, Pocketbot and target 0\,mm), which removes the parallax error that a plain table homography has for raised tags. The yaw comes from the tag orientation. A yaw test at start-up (drive forward, turn left) learns the offset between tag yaw and driving direction and the turn direction.
+
+\textbf{Hidden tags.} Because the robot often covers the cube or the target, the last known pose of a hidden tag is kept (robot 1\,s, cube and Pocketbot 60\,s, target indefinitely). The target position is taken once at the start of a push and then ignored, as it never moves.
+
+\section{Path planning and control}
+\textbf{Planner.} The planner works in millimetres on a continuous field (no grid puzzle), inside an \emph{arena} that extends 150\,mm beyond the field rectangle, since the rectangle is only the tag area and not a wall. Obstacles are the cube (while driving behind it) and the Pocketbot, inflated by the robot's half width (75\,mm) and a margin.
+\begin{enumerate}
+\item \emph{Straight push.} The robot must get behind the cube on the line from the target through the cube. The robot drives (A* on a 10\,mm grid, then string-pulling) to a staging point 90\,mm behind the push position, turns to face the push direction there, and then drives into the cube using pure pursuit along the push line.
+\item \emph{Chain of pushes.} If the straight push is blocked (for example by the Pocketbot), a Dijkstra search over waypoints on a 40\,mm grid finds a chain of up to four straight pushes in which every push is collision free, preferring few pushes. After each intermediate waypoint the planner replans for the next push.
+\item \emph{Replanning.} It replans if the cube is displaced by more than 60\,mm while the robot is still far away, the Pocketbot moves more than 60\,mm, the robot passes the cube, or drifts far off the push line with a wrong heading. After eight replans or 180\,s the task fails.
+\item \emph{Turning safely.} The robot is 185\,mm long and 150\,mm wide, so turning in place sweeps a circle of about 119\,mm. Near the cube the robot therefore first drives away (backing up if the cube is in front) before any large turn, and routes keep this radius around the cube.
+\end{enumerate}
+\textbf{Final status.} The task succeeds when the cube centre is within 60\,mm of the target, or within 110\,mm for 5\,s (the robot cannot place the cube more precisely than that). Otherwise it reports the reason: time limit, too many replans, or the push line being blocked by the Pocketbot.
+
+\textbf{Steering.} Heading error from the camera is corrected by pulsed turns (one frame on, two off) to avoid overshoot from camera latency; the commands are re-sent every frame because of the dead-man timer.
+
+\section{Pocketbot integration}
+The Pocketbot carries tag 5, lying flat on the field, and appears on the shared map. The planner treats it as a circle (assumed radius 60\,mm, to be checked against the real robot), keeps the push line and the robot's body clear of it, replans when it moves, and refuses to move when no safe push exists. Our system only \emph{observes} the Pocketbot; no data is exchanged with its controller.
+
+\textbf{Interface agreed with the Taiwanese team:} \textbf{[TO FILL IN: tag ID and size, who places the tag, any shared coordinate frame or messages, what the Pocketbot does during our runs.]}
+
+\section{Evaluation}
+The recording code in \texttt{evaluation/} stores every push attempt automatically (result, time, replans and their causes, distances, start poses, per-tag detection rates, and a map and camera picture of the planned route and the end).
+
+\textbf{Real robot.} In total 28 attempts were recorded (one more was cancelled by hand). Nineteen of them were refused by the planner in the first 0.1\,s with ``the push line is blocked by the Pocketbot'', mostly repeated presses on the same four layouts; these show the system's limits but are not counted as pushes below. In the remaining 9 pushes the robot moved:
+\begin{center}\small
+\begin{tabular}{lr}\toprule
+Pushes where the robot moved & 9\\
+Successes (cube $\le$110\,mm from the target) & 8\\
+\quad of which within the 60\,mm limit & 4\\
+Final distance of the successes (mm) & 53, 54, 58, 60, 66, 78, 91, 93\\
+Duration of successes & mean 27\,s (16--57\,s)\\
+Replans in the 9 pushes & 4 (robot passed the cube; robot 108--140\,mm off the push line)\\
+Failure & 1: Pocketbot blocked the push line after 54\,s, cube 161\,mm away\\
+\bottomrule\end{tabular}
+\end{center}
+\textbf{Detection reliability} (share of frames in these 9 pushes in which the tag was actually detected, not held): robot 85\% (minimum 72\%), cube 90\% (minimum 55\%), Pocketbot 100\%, target 60\% (minimum 9\%, because the cube covers it; its held pose is used). In a still session the target tag's position varied by only 0.3--0.4\,mm (standard deviation), which measures repeatability, not absolute accuracy; we did not measure absolute accuracy.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.32\textwidth]{figures/run29_plan.png}\hfill
+\includegraphics[width=0.32\textwidth]{figures/run29_end.png}\hfill
+\includegraphics[width=0.34\textwidth]{figures/final_distance.png}
+\caption{Run 29. Left: planned route (blue) and cube-to-target line (red) with the Pocketbot (orange) on the map. Middle: end state, SUCCESS at 53\,mm. Right: final cube--target distance of the 9 pushes.}
+\end{figure}
+
+\textbf{Simulation.} With a simple simulator that uses the same planner and a model of the robot (our own assumptions, not measurements), 200 random starts with the Pocketbot present half of the time give: the planner refuses about 15--25\% of the starts, and about 98\% of the accepted starts succeed, with about 25\,s mean duration. Without the Pocketbot, 196--200 of 200 succeed.
+
+\textbf{Limits of this evaluation.} All real pushes used one target position, one Pocketbot area (near $x=100$, $y=250$\,mm) and cube starts only in $x=228$--$303$, $y=188$--$366$\,mm; no starts near the walls or corners were tested on the real robot. The planner was improved between runs, so the runs do not all use the same version. Nine pushes are too few for reliable percentages.
+
+\section{Main issues and solutions}
+\begin{itemize}
+\item \textbf{Tag flicker and a corner tag found in only 7--13\% of frames:} sharper camera settings, locking the focus, holding last poses, and freezing the field pose.
+\item \textbf{Low frame rate (about 15\,fps):} the camera in dim light; more light helps.
+\item \textbf{USB glitches:} the camera and the serial adapter re-enumerate; the program reconnects instead of stopping.
+\item \textbf{Cube knocked while turning:} the robot's corners swept into the cube; solved by backing away before turns. In simulation, the cube was knocked more than 20\,mm before the push in 27\% of runs before the change and in none after it. This has not been verified on the real robot.
+\item \textbf{Goal never reached precisely:} the robot hovered around the goal, so every goal now ends (arrival tolerance, closest-approach rule, timeout), and the 110\,mm / 5\,s success rule was added.
+\item \textbf{Pocketbot between cube and target:} one straight push was impossible; the chain-of-pushes search solves layouts where a detour exists, but some layouts have no solution for a 15\,cm wide robot on a 47\,cm field.
+\end{itemize}
+
+\section{Conclusion}
+The system detects all robots and objects, shows them on a map, plans routes around the Pocketbot, drives the robot autonomously with camera feedback, replans when execution deviates, and reports a final status. On the real robot 8 of the 9 pushes that started ended within 110\,mm of the target. The main limitation is the pushing instead of gripping, a modest and narrow set of real test runs, and a robot that cannot place the cube precisely.
+\end{document}
