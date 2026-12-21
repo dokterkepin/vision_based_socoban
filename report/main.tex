@@ -29,6 +29,13 @@ A global camera (Logitech C920, 1920$\times$1080) watches a small workspace. Fid
 
 \textbf{Deviation from the assignment text.} The assignment describes gripping a cylinder and placing it on top of a target cylinder. Our robot has no gripper, so it \emph{pushes} a 5\,cm cube (tag 6) until it lies on a flat target tag (tag 7). The detection, mapping, planning around the Pocketbot, closed-loop execution and the final status follow the assignment; only the manipulation step differs.
 
+\begin{figure}[ht]
+\centering
+\includegraphics[height=5.2cm]{figures/robot.jpg}\hfill
+\includegraphics[height=5.2cm]{figures/setup.jpg}
+\caption{Left: the two-wheeled robot (CBOT) used for pushing. Right: the experimental setup seen from above: the field tags 0--3 at the corners, the robot with its tag on top, the cube with its tag, and the camera on a tripod arm connected to the laptop that runs the program and the serial link.}
+\end{figure}
+
 \section{System overview}
 \begin{center}
 \begin{tikzpicture}[node distance=7mm, every node/.style={draw, rounded corners, font=\footnotesize, inner sep=3pt, minimum height=6mm}, >=Stealth]
