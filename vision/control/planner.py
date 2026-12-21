@@ -16,6 +16,7 @@ Plan
 import heapq
 import math
 
+from control import controller
 from control.controller import Approach, heading_deg, turn_cmd, steer_to, wrap_deg
 
 DEFAULTS = {
@@ -124,6 +125,11 @@ def smooth(pts, circles):
     return out
 
 
+def turn_radius(pc):
+    """Distance from the tag centre to the robot's far corners: what it sweeps when it turns in place."""
+    return math.hypot(pc["front_offset_mm"], pc["robot_half_width_mm"])
+
+
 def push_geometry(cube_xy, target_xy, pocket, W, H, pc):
     """Geometry of one straight push of the cube to target_xy. Returns (P, u, circles).
     Raises PlanError if the robot cannot get behind the cube or the line is blocked."""
@@ -141,7 +147,7 @@ def push_geometry(cube_xy, target_xy, pocket, W, H, pc):
         raise PlanError("no room behind the cube to push it toward the target (push position is outside the allowed area)")
 
     inflate = pc["robot_half_width_mm"] + pc["obstacle_margin_mm"]
-    cube_r = pc["cube_half_mm"] * math.sqrt(2) + inflate
+    cube_r = pc["cube_half_mm"] * math.sqrt(2) + max(inflate, turn_radius(pc) + pc["obstacle_margin_mm"])   # turning in place sweeps the whole body
     circles = [(cx, cy, cube_r)]
     if pocket is not None:
         circles.append((pocket[0], pocket[1], pocket[2] + inflate))
@@ -277,6 +283,7 @@ class PushTask:
         self.start_info = None        # poses at the first plan: robot, cube, target, pocketbot
         self.near_since = None
         self.tick = 0
+        self.back_frames = 0          # frames spent driving away from the cube before a turn
         self.t_state = now
         self.result = None            # "success" / "failed" when finished
         self.message = "starting"
@@ -314,7 +321,25 @@ class PushTask:
 
     # ---- main entry: called once per camera frame
     def update(self, now, robot, cube, target, pocket):
-        """robot/cube/target/pocket: pose objects (x_mm, y_mm, yaw_deg, radius_mm) or None. Returns F/L/R/S."""
+        """robot/cube/target/pocket: pose objects (x_mm, y_mm, yaw_deg, radius_mm) or None. Returns F/B/L/R/S.
+        Never turns in place close to the cube (the robot's corners would sweep into it): drives away first."""
+        controller.last_turn_err_deg = 0.0
+        cmd = self._update(now, robot, cube, target, pocket)
+        if robot is None or self.cube is None or self.finished or self.state not in ("APPROACH", "ALIGN", "PUSH"):
+            self.back_frames = 0
+            return cmd
+        d = math.hypot(robot.x_mm - self.cube[0], robot.y_mm - self.cube[1])
+        safe = turn_radius(self.pc) + self.pc["cube_half_mm"] + 10.0
+        if controller.last_turn_err_deg > 25.0 and d < safe and self.back_frames < 90:
+            self.back_frames += 1
+            ahead = abs(wrap_deg(math.degrees(math.atan2(self.cube[1] - robot.y_mm, self.cube[0] - robot.x_mm))
+                                 - heading_deg(robot, self.cal))) < 90.0
+            return "B" if ahead else "F"       # cube in front: back up; cube behind: drive forward, away from it
+        if d >= safe:
+            self.back_frames = 0
+        return cmd
+
+    def _update(self, now, robot, cube, target, pocket):
         pc = self.pc
         if self.finished:
             return "S"

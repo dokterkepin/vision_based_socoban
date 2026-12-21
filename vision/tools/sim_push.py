@@ -53,6 +53,7 @@ def run_one(rng, pc, W, H, pocket_prob, verbose=False, cube_margin=165.0):
                 break
     theta = rng.uniform(-180, 180)          # true heading
     task = PushTask(W, H, pc, CAL, 0.0)
+    cube0, task.pre_push_mm = cube, None      # how far the cube was knocked before the first push began
     cmd_prev = "S"
     t = 0.0
     quiet = verbose
@@ -65,17 +66,29 @@ def run_one(rng, pc, W, H, pocket_prob, verbose=False, cube_margin=165.0):
                 theta += DRIFT * DT
                 robot = (robot[0] + V_FWD * DT * math.cos(math.radians(theta)),
                          robot[1] + V_FWD * DT * math.sin(math.radians(theta)))
+            elif cmd_prev == "B":
+                robot = (robot[0] - V_FWD * DT * math.cos(math.radians(theta)),
+                         robot[1] - V_FWD * DT * math.sin(math.radians(theta)))
             elif cmd_prev == "L":
                 theta += W_TURN * DT * CAL["turn_sign"]
             elif cmd_prev == "R":
                 theta -= W_TURN * DT * CAL["turn_sign"]
             theta = (theta + 180) % 360 - 180
-            # pushing: the robot's front edge moves the cube
+            # the robot body (a rectangle, front_offset ahead of and behind the tag, half width to the sides)
+            # pushes the cube out of the way, also while it turns in place
             d = (math.cos(math.radians(theta)), math.sin(math.radians(theta)))
-            front = (robot[0] + d[0] * 85.0, robot[1] + d[1] * 85.0)
-            if math.dist(front, cube) < 25.0:
-                cube = (front[0] + d[0] * 25.0, front[1] + d[1] * 25.0)
+            rx = (cube[0] - robot[0]) * d[0] + (cube[1] - robot[1]) * d[1]
+            ry = -(cube[0] - robot[0]) * d[1] + (cube[1] - robot[1]) * d[0]
+            hx, hy = pc["front_offset_mm"] + 25.0, pc["robot_half_width_mm"] + 25.0
+            if abs(rx) < hx and abs(ry) < hy:
+                if hx - abs(rx) < hy - abs(ry):
+                    rx = math.copysign(hx, rx)
+                else:
+                    ry = math.copysign(hy, ry)
+                cube = (robot[0] + rx * d[0] - ry * d[1], robot[1] + rx * d[1] + ry * d[0])
             t += DT
+            if task.state == "PUSH" and task.pre_push_mm is None:
+                task.pre_push_mm = math.dist(cube, cube0)
             cmd_prev = task.update(
                 t,
                 pose(4, "robot", robot[0], robot[1], theta - CAL["yaw_offset_deg"], 90, rng),
@@ -101,10 +114,12 @@ def main():
     W, H = cfg["field"]["field_width_mm"], cfg["field"]["field_height_mm"]
     rng = random.Random(args.seed)
 
-    wins, times, replans, fails, with_pb, infeasible = 0, [], [], {}, [0, 0], 0
+    wins, times, replans, fails, with_pb, infeasible, knocked = 0, [], [], {}, [0, 0], 0, []
     for _ in range(args.n):
         ok, task, t, err, pb = run_one(rng, pc, W, H, args.pocketbot, args.verbose, args.cube_margin)
         with_pb[1] += pb
+        if task.pre_push_mm is not None:
+            knocked.append(task.pre_push_mm)
         if ok:
             wins += 1
             with_pb[0] += pb
@@ -124,6 +139,8 @@ def main():
     if times:
         print(f"success time: mean {sum(times) / len(times):.0f} s, max {max(times):.0f} s; "
               f"replans: mean {sum(replans) / len(replans):.1f}, max {max(replans)}")
+    if knocked:
+        print(f"cube knocked before the push started: mean {sum(knocked) / len(knocked):.0f} mm; more than 20 mm in {sum(k > 20 for k in knocked)} of {len(knocked)} runs")
     for k, v in sorted(fails.items(), key=lambda kv: -kv[1]):
         print(f"  failed x{v}: {k}")
 

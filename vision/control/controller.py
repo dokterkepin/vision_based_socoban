@@ -10,6 +10,9 @@ TURN_ONLY_DEG = 25.0      # heading error above this: turn in place, below: driv
 PULSE_DEG = 60.0          # error below this: turn in short pulses (camera latency -> no overshoot)
 
 
+last_turn_err_deg = 0.0   # size of the heading error behind the latest turn_cmd / steer_to (the planner reads it)
+
+
 def wrap_deg(a):
     return (a + 180.0) % 360.0 - 180.0
 
@@ -25,6 +28,8 @@ def bearing_deg(p, x, y):
 
 def turn_cmd(err, cal, tick):
     """Turn command for a heading error (target - current). Pulses when the error is small."""
+    global last_turn_err_deg
+    last_turn_err_deg = abs(err)
     turn = "L" if err * cal["turn_sign"] > 0 else "R"
     if abs(err) > PULSE_DEG:
         return turn
@@ -34,6 +39,8 @@ def turn_cmd(err, cal, tick):
 def steer_to(p, cal, x, y, tick, cone=TURN_ONLY_DEG):
     err = wrap_deg(bearing_deg(p, x, y) - heading_deg(p, cal))
     if abs(err) <= cone:
+        global last_turn_err_deg
+        last_turn_err_deg = 0.0
         return "F"
     return turn_cmd(err, cal, tick)
 
