@@ -63,9 +63,9 @@ The code is split into \texttt{perception/} (detection and mapping), \texttt{con
 \textbf{Steering.} Heading error from the camera is corrected by pulsed turns (one frame on, two off) to avoid overshoot from camera latency; the commands are re-sent every frame because of the dead-man timer.
 
 \section{Pocketbot integration}
-The Pocketbot carries tag 5, lying flat on the field, and appears on the shared map. The planner treats it as a circle (assumed radius 60\,mm, to be checked against the real robot), keeps the push line and the robot's body clear of it, replans when it moves, and refuses to move when no safe push exists. Our system only \emph{observes} the Pocketbot; no data is exchanged with its controller.
+The Pocketbot carries tag 5, lying flat on the field, and appears on the shared map. The planner treats it as a circle (assumed radius 60\,mm, to be checked against the real robot), keeps the push line and the robot's body clear of it, replans when it moves, and refuses to move when no safe push exists. Our system only \emph{observes} the Pocketbot; it does not control it or communicate with it.
 
-\textbf{Interface agreed with the Taiwanese team:} \textbf{[TO FILL IN: tag ID and size, who places the tag, any shared coordinate frame or messages, what the Pocketbot does during our runs.]}
+\textbf{Interfaces.} There is no separate Pocketbot team in this work: all the vision, planning and robot code was written by the author, and the Pocketbot is represented only by its tag 5 on the field. The only interface is therefore the marker: tag ID 5 (same family and size as the other tags), lying flat on the field. No coordinate frame or messages are shared with a Pocketbot controller.
 
 \section{Evaluation}
 The recording code in \texttt{evaluation/} stores every push attempt automatically (result, time, replans and their causes, distances, start poses, per-tag detection rates, and a map and camera picture of the planned route and the end).
