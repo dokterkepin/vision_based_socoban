@@ -145,8 +145,8 @@ def push_geometry(cube_xy, target_xy, pocket, W, H, pc):
     circles = [(cx, cy, cube_r)]
     if pocket is not None:
         circles.append((pocket[0], pocket[1], pocket[2] + inflate))
-        # the push line must stay clear of the Pocketbot (cube corners + robot width)
-        if seg_dist((cx, cy), (tx, ty), (pocket[0], pocket[1])) < pocket[2] + pc["cube_half_mm"] * math.sqrt(2) + inflate:
+        # the push line must stay clear of the Pocketbot: the robot body is wider than the cube, so its half width decides
+        if seg_dist((cx, cy), (tx, ty), (pocket[0], pocket[1])) < pocket[2] + inflate:
             raise PlanError("the push line is blocked by the Pocketbot")
         if math.hypot(P[0] - pocket[0], P[1] - pocket[1]) < pocket[2] + inflate:
             raise PlanError("the push position is blocked by the Pocketbot")
