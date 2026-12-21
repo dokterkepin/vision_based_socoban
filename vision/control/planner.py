@@ -216,6 +216,7 @@ class PushTask:
         self.target = self.cube = self.pocket = None
         self.goal = None              # current push goal: the target, or a corner of an L-shaped push
         self.planned_cube = None
+        self.planned_pocket = None
         self.approach = None
         self.replans = 0
         self.near_since = None
@@ -313,11 +314,17 @@ class PushTask:
                 self.route, self.push_pos = plan["route"], plan["push_pos"]
                 self.wp = 1
                 self.planned_cube = self.cube
+                self.planned_pocket = self.pocket
                 self.approach = None
                 self._set("APPROACH", now)
                 print(f"plan: {len(self.route) - 1} segment(s), push position ({self.push_pos[0]:.0f}, {self.push_pos[1]:.0f})")
             else:
                 break
+
+        if self.state in ("APPROACH", "ALIGN", "PUSH") and self.pocket is not None:
+            pp = self.planned_pocket          # the Pocketbot drives by itself: plan again if it moved to a new place
+            if pp is None or math.hypot(self.pocket[0] - pp[0], self.pocket[1] - pp[1]) > 60.0:
+                return self._replan("the Pocketbot moved", now)
 
         if self.state == "APPROACH":
             moved = math.hypot(self.cube[0] - self.planned_cube[0], self.cube[1] - self.planned_cube[1])
