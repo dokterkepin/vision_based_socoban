@@ -156,23 +156,77 @@ def push_geometry(cube_xy, target_xy, pocket, W, H, pc):
 
 
 def choose_goal(cube_xy, target_xy, pocket, W, H, pc):
-    """Straight push if possible, else an L-shaped push through a corner point (x of the target,
-    y of the cube, or the other way round). Returns the next point to push the cube to."""
+    """Where to push the cube next. Straight to the target if that push is possible; otherwise search for a
+    chain of straight pushes (cube -> waypoint -> ... -> target) where every push is possible, with as few
+    pushes as possible. Returns the end point of the first push (the target itself for a straight push)."""
+    step, legs_max, turn_cost = 40.0, 4, 250.0       # waypoint grid (mm), most pushes in a chain, cost of one extra push (mm)
     try:
         push_geometry(cube_xy, target_xy, pocket, W, H, pc)
         return target_xy
     except PlanError as first:
         err = first
-    for corner in ((target_xy[0], cube_xy[1]), (cube_xy[0], target_xy[1])):
-        if math.dist(corner, cube_xy) < 40 or math.dist(corner, target_xy) < 40:
-            continue
+    nodes = [(x, y) for x in _frange(20.0, W - 20.0, step) for y in _frange(20.0, H - 20.0, step)]
+    nodes = [n for n in nodes if math.dist(n, cube_xy) > 60 and math.dist(n, target_xy) > 60] + [target_xy]
+
+    pc_safe = dict(pc, obstacle_margin_mm=pc["obstacle_margin_mm"] + 10.0)   # waypoints are reached only roughly: keep spare room
+
+    def ok(a, b):
+        if math.dist(a, b) < 60:
+            return False
         try:
-            push_geometry(cube_xy, corner, pocket, W, H, pc)       # first leg
-            push_geometry(corner, target_xy, pocket, W, H, pc)     # second leg
-            return corner
-        except PlanError as e:
-            err = err if str(err) else e
-    raise err
+            push_geometry(a, b, pocket, W, H, pc_safe)
+            return True
+        except PlanError:
+            return False
+
+    # Dijkstra over (waypoint, number of pushes so far); cost = path length + a penalty per push
+    start = (cube_xy, 0)
+    best = {start: 0.0}
+    prev = {}
+    heap = [(0.0, 0, cube_xy, 0)]
+    uid = 1
+    goal_state = None
+    while heap:
+        cost, _, node, legs = heapq.heappop(heap)
+        if cost > best.get((node, legs), 1e18):
+            continue                              # an older, worse entry
+        if node == target_xy:
+            goal_state = (node, legs)
+            break
+        if legs >= legs_max:
+            continue
+        for nxt in nodes:
+            if nxt == node or not ok(node, nxt):
+                continue
+            c = cost + math.dist(node, nxt) + turn_cost
+            key = (nxt, legs + 1)
+            if c < best.get(key, 1e18):
+                best[key] = c
+                prev[key] = (node, legs)
+                uid += 1
+                heapq.heappush(heap, (c, uid, nxt, legs + 1))
+    if goal_state is None:
+        raise err
+    state = goal_state                       # walk back to the first push
+    while prev[state][0] != cube_xy or prev[state][1] != 0:
+        state = prev[state]
+    first_end = state[0]
+    print(f"push chain: {len(_chain(prev, goal_state, cube_xy))} pushes via {first_end[0]:.0f},{first_end[1]:.0f}"
+          if first_end != target_xy else "push chain: straight")
+    return first_end
+
+
+def _chain(prev, state, cube_xy):
+    out = [state[0]]
+    while prev[state][0] != cube_xy or prev[state][1] != 0:
+        state = prev[state]
+        out.append(state[0])
+    return out
+
+
+def _frange(a, b, step):
+    n = int((b - a) // step) + 1
+    return [a + i * step for i in range(n)]
 
 
 def make_plan(robot_xy, cube_xy, target_xy, pocket, W, H, pc):
@@ -353,7 +407,7 @@ class PushTask:
                 return cmd
 
         if self.goal is not None and self.goal != self.target and self.state in ("ALIGN", "PUSH") \
-                and math.hypot(self.cube[0] - self.goal[0], self.cube[1] - self.goal[1]) < pc["target_tol_mm"]:
+                and math.hypot(self.cube[0] - self.goal[0], self.cube[1] - self.goal[1]) < min(35.0, pc["target_tol_mm"]):
             print("corner reached, pushing along the second leg")
             self._set("PLAN", now)
             return "S"
