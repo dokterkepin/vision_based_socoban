@@ -1,0 +1,32 @@
+run,time,result,duration_s,replans,replan_reasons,final_error_mm,message,robot_x0,robot_y0,cube_x0,cube_y0,target_x,target_y,pocket_x,pocket_y,det_robot_pct,det_cube_pct,det_target_pct,det_pocket_pct
+1,2026-12-21 11:35:03,failed,0.1,0,,345,the push line is blocked by the Pocketbot,,,,,,,,,100,100,100,100
+2,2026-12-21 11:35:17,failed,0.1,0,,345,the push line is blocked by the Pocketbot,,,,,,,,,100,100,100,100
+3,2026-12-21 11:36:10,cancelled,31.1,1,cube moved,318,cancelled by the user,294,61,342,279,103,542,149,335,64,79,95,98
+4,2026-12-21 11:36:32,failed,0.1,0,,366,the push line is blocked by the Pocketbot,,,,,,,,,0,100,100,100
+5,2026-12-21 11:36:43,failed,0.1,0,,367,the push line is blocked by the Pocketbot,,,,,,,,,100,100,100,100
+6,2026-12-21 11:36:49,failed,0.1,0,,367,the push line is blocked by the Pocketbot,,,,,,,,,0,100,100,100
+7,2026-12-21 11:46:21,success,20.9,0,,58,cube is 58 mm from the target,240,-13,289,212,129,543,101,249,73,98,92,100
+8,2026-12-21 11:48:38,failed,53.6,1,robot passed the cube,161,the push line is blocked by the Pocketbot,157,29,265,248,129,544,101,249,77,100,67,99
+9,2026-12-21 11:49:23,success,20.5,0,,60,cube is 60 mm from the target,194,-10,303,366,130,543,101,249,100,98,73,100
+10,2026-12-21 11:49:35,failed,0.1,0,,361,the push line is blocked by the Pocketbot,,,,,,,,,100,100,100,100
+11,2026-12-21 11:49:40,failed,0.1,0,,361,the push line is blocked by the Pocketbot,,,,,,,,,0,100,100,100
+12,2026-12-21 11:49:52,failed,0.1,0,,361,the push line is blocked by the Pocketbot,,,,,,,,,100,100,100,100
+13,2026-12-21 11:49:53,failed,0.1,0,,361,the push line is blocked by the Pocketbot,,,,,,,,,100,100,100,100
+14,2026-12-21 11:49:57,failed,0.1,0,,361,the push line is blocked by the Pocketbot,,,,,,,,,100,100,100,100
+15,2026-12-21 11:50:40,success,26.5,0,,54,cube is 54 mm from the target,291,-24,280,188,130,544,101,249,90,97,74,100
+16,2026-12-21 11:52:00,success,19.1,1,robot is 140 mm off the push line,78,cube is 78 mm from the target (close enough for 5 s),122,56,291,301,130,545,101,249,90,73,17,100
+17,2026-12-21 11:55:31,success,57.0,0,,66,cube is 66 mm from the target (close enough for 5 s),177,-19,266,251,130,544,101,249,87,99,70,97
+18,2026-12-21 11:58:13,success,39.4,1,robot is 108 mm off the push line,91,cube is 91 mm from the target (close enough for 5 s),391,188,228,351,130,544,101,249,72,95,69,100
+19,2026-12-21 11:58:28,failed,0.1,0,,298,the push line is blocked by the Pocketbot,,,,,,,,,0,100,100,100
+20,2026-12-21 11:58:31,failed,0.1,0,,298,the push line is blocked by the Pocketbot,,,,,,,,,0,100,100,100
+21,2026-12-21 11:58:33,failed,0.1,0,,298,the push line is blocked by the Pocketbot,,,,,,,,,0,100,100,100
+22,2026-12-21 11:58:34,failed,0.1,0,,298,the push line is blocked by the Pocketbot,,,,,,,,,100,100,100,100
+23,2026-12-21 11:58:35,failed,0.1,0,,298,the push line is blocked by the Pocketbot,,,,,,,,,0,100,100,100
+24,2026-12-21 11:58:36,failed,0.1,0,,298,the push line is blocked by the Pocketbot,,,,,,,,,100,100,100,100
+25,2026-12-21 11:58:36,failed,0.1,0,,298,the push line is blocked by the Pocketbot,,,,,,,,,0,100,0,100
+26,2026-12-21 11:58:36,failed,0.1,0,,298,the push line is blocked by the Pocketbot,,,,,,,,,100,100,0,100
+27,2026-12-21 11:58:36,failed,0.1,0,,298,the push line is blocked by the Pocketbot,,,,,,,,,0,100,100,100
+28,2026-12-21 11:59:00,success,18.6,1,robot is 128 mm off the push line,93,cube is 93 mm from the target (close enough for 5 s),419,137,286,328,130,544,101,249,87,55,72,100
+29,2026-12-21 12:05:52,success,16.0,0,,53,cube is 53 mm from the target,243,15,250,316,142,548,106,255,91,99,9,100
+30,2026-12-21 15:13:30,cancelled,76.4,4,robot passed the cube;cube moved;cube moved;robot passed the cube,197,cancelled by the user,313,66,274,300,130,541,,,49,31,14,0
+31,2026-12-21 15:14:00,cancelled,20.7,1,robot passed the cube,132,cancelled by the user,288,64,240,303,130,541,,,69,31,11,0
