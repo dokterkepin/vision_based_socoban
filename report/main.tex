@@ -102,6 +102,14 @@ Failure & 1: Pocketbot blocked the push line after 54\,s, cube 161\,mm away\\
 \caption{Run 29. Left: planned route (blue) and cube-to-target line (red) with the Pocketbot (orange) on the map. Middle: end state, SUCCESS at 53\,mm. Right: final cube--target distance of the 9 pushes.}
 \end{figure}
 
+\textbf{Demonstration video.} A screen recording of several consecutive pushes (about 110\,s, submitted with the report as a separate file) shows the camera view, the map with the planned route and the terminal with the final status; between pushes a hand puts the robot and the cube back. The Pocketbot is not on the field in this recording; the Pocketbot runs are documented by the pictures recorded for runs 7--29.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/video_frame.jpg}
+\caption{A frame of the recording: camera view with detected tags (left), map with the planned route (blue) and the cube-to-target line (red) (right), and the log with \texttt{TASK SUCCESS} (bottom left).}
+\end{figure}
+
 \textbf{Simulation.} With a simple simulator that uses the same planner and a model of the robot (our own assumptions, not measurements), 200 random starts with the Pocketbot present half of the time give: the planner refuses about 15--25\% of the starts, and about 98\% of the accepted starts succeed, with about 25\,s mean duration. Without the Pocketbot, 196--200 of 200 succeed.
 
 \textbf{Limits of this evaluation.} All real pushes used one target position, one Pocketbot area (near $x=100$, $y=250$\,mm) and cube starts only in $x=228$--$303$, $y=188$--$366$\,mm; no starts near the walls or corners were tested on the real robot. The planner was improved between runs, so the runs do not all use the same version. Nine pushes are too few for reliable percentages.
