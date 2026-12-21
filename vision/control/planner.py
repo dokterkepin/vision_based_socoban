@@ -219,6 +219,8 @@ class PushTask:
         self.planned_pocket = None
         self.approach = None
         self.replans = 0
+        self.replan_reasons = []      # why each replan happened (for the evaluation data)
+        self.start_info = None        # poses at the first plan: robot, cube, target, pocketbot
         self.near_since = None
         self.tick = 0
         self.t_state = now
@@ -243,6 +245,7 @@ class PushTask:
 
     def _replan(self, why, now):
         self.replans += 1
+        self.replan_reasons.append(why)
         print(f"replan {self.replans}: {why}")
         if self.replans > self.pc["max_replans"]:
             return self._finish(False, f"too many replans (last: {why})", now)
@@ -314,6 +317,9 @@ class PushTask:
                 self.route, self.push_pos = plan["route"], plan["push_pos"]
                 self.wp = 1
                 self.planned_cube = self.cube
+                if self.start_info is None:
+                    self.start_info = {"robot": (robot.x_mm, robot.y_mm), "cube": self.cube,
+                                       "target": self.target, "pocket": self.pocket}
                 self.planned_pocket = self.pocket
                 self.approach = None
                 self._set("APPROACH", now)

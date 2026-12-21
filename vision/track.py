@@ -21,7 +21,8 @@ import numpy as np
 from control.controller import Approach, wrap_deg
 from control.planner import PushTask, plan_cfg
 from control.robot import Robot
-from perception.workspace import Workspace, load_config
+from evaluation.recorder import Recorder
+from perception.workspace import VISION_DIR, Workspace, load_config
 
 MAP_PX_PER_MM = 1.0   # changed at runtime to fit the window
 MAP_MARGIN_PX = 28
@@ -200,7 +201,8 @@ def main():
 
     robot = Robot(args.port, speed=args.speed) if args.drive else None
     last_seen = {}      # marker id -> (last pose, time it was seen)
-    state = {"goal": None, "approach": None, "task": None, "poses": {}, "start_push": False, "quit": False, "last": time.monotonic(), "fps": 0.0}
+    state = {"goal": None, "approach": None, "task": None, "last_task": None, "frame_img": None, "map_img": None, "poses": {}, "start_push": False, "quit": False, "last": time.monotonic(), "fps": 0.0}
+    rec = Recorder(VISION_DIR / "results") if args.push else None      # evaluation data, collected while the task runs
     pcfg = plan_cfg(cfg)
     arena_m = pcfg["arena_margin_mm"]      # the robot may use this much space around the field rectangle
     global MAP_MARGIN_PX
@@ -284,10 +286,13 @@ def main():
                 elif age < HOLD_S.get(mid, 5.0):
                     merged[mid] = replace(p, name=p.name + " (last)")
         state["poses"] = merged
+        if rec:
+            rec.frame(poses)
         draw_camera(frame, ws, markers, poses, state["fps"], detect_ms, max(1.0, 0.25 / args.scale))
         cv2.imshow("camera", cv2.resize(frame, (cam_show_w, cam_show_h), interpolation=cv2.INTER_AREA))
         map_img = draw_map(ws, list(merged.values()), args.map_width, state["goal"], state["task"])
         cv2.imshow("map", cv2.resize(map_img, (map_win_w, map_show_h), interpolation=cv2.INTER_AREA))
+        state["frame_img"], state["map_img"] = frame, map_img
 
         key = cv2.waitKey(1) & 0xFF
         if key == ord("q"):
@@ -399,13 +404,23 @@ def main():
             frame_step()
             if not robot:
                 continue
+            task = state["task"]
+            if rec and rec.active:
+                if task is None:                                  # cancelled with space
+                    rec.finish_run(state["last_task"], "cancelled", "cancelled by the user", state["frame_img"], state["map_img"])
+                elif task.finished:                               # this frame already shows the final status
+                    rec.finish_run(task, task.result, task.message, state["frame_img"], state["map_img"])
+                else:
+                    rec.save_plan(task, state["frame_img"], state["map_img"])
             tick += 1
             now = time.monotonic()
             if state["start_push"]:
                 state["start_push"] = False
                 if args.push:
                     state["goal"] = None
-                    state["task"] = PushTask(ws.width_mm, ws.height_mm, pcfg, cal, now)
+                    state["task"] = state["last_task"] = PushTask(ws.width_mm, ws.height_mm, pcfg, cal, now)
+                    if rec:
+                        rec.start_run(state["task"])
                     print("push task started")
             task = state["task"]
             if task is not None:
@@ -416,6 +431,11 @@ def main():
     except RuntimeError as e:
         print("stopped:", e)
     finally:
+        if rec:
+            if rec.active:
+                rec.finish_run(state["last_task"], "aborted", "program stopped during the push",
+                               state["frame_img"], state["map_img"])
+            rec.close()
         if robot:
             robot.close()
         cap.release()
